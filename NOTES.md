@@ -20,16 +20,18 @@
 - [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute`.
 - [x] Реализованы 3 нативных экрана:
   - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод номера телефона с группировкой цифр, кнопка «Receber código» с баннером подтверждения отправки SMS, моноширинное поле 6-значного кода (`000 000`), валидация и кнопка «Entrar».
-  - **Главная (`HomeScreen.kt`):** приветствие жильца (`Bem-vinda, Ana`), бейдж квартиры (`Apartamento 3.º Direito`), кнопка выхода (`Sair`), интерактивная карточка перехода к ИИ-ассистенту, карточка группы WhatsApp (запуск нативного приложения `com.whatsapp` или информативный диалог при отсутствии/незаданной ссылке) и карточка объявлений (`Avisos`).
+  - **Главная (`HomeScreen.kt`):** приветствие жильца (`Bem-vinda, Ana`), бейдж квартиры (`Apartamento 3.º Direito`), кнопка выхода (`Sair`), интерактивная карточка перехода к ИИ-ассистенту, карточка группы WhatsApp (открытие по ссылке через `Intent.ACTION_VIEW` с `AppConfig.WHATSAPP_GROUP_URL` или информативный диалог при отсутствии/незаданной ссылке) и карточка объявлений (`Avisos`).
   - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** верхняя панель с кнопкой возврата, лента сообщений со стартовой перепиской и автоскроллом, нижнее поле ввода с кнопкой отправки и локальным симулятором ответов на `pt-PT`.
 - [x] Добавлены модульные тесты (`LoginViewModelTest.kt` — 4 теста, `AssistantChatViewModelTest.kt` — 2 теста).
-- [x] Проверена сборка и тесты (`./gradlew assembleDebug testDebugUnitTest --offline`): 6/6 тестов прошли, собран `app/build/outputs/apk/debug/app-debug.apk`.
+- [x] Проверена сборка и тесты (`./gradlew assembleDebug testDebugUnitTest`): 6/6 тестов прошли, собран `app/build/outputs/apk/debug/app-debug.apk`.
+- [x] **Etapa 0:**
+  - Создан файл `AppConfig.kt` с константой `WHATSAPP_GROUP_URL`.
+  - Кнопка WhatsApp переведена на запуск ссылки через `Intent(Intent.ACTION_VIEW, Uri.parse(...))` в `try/catch`.
+  - Исправлена опечатка темы: `Theme.CondomNioVirtual` -> `Theme.CondominioVirtual` в `themes.xml` и `AndroidManifest.xml`.
+  - Все тестовые данные (имя, квартира, телефон администрации, расписание вывоза мусора) помечены комментариями `// TEST_DATA: заменить настоящими данными`.
+  - Выполнен commit: «Etapa 0: WhatsApp link, theme rename, test data markers».
 
 ---
 
 ## Что дальше
-1. **SMS-авторизация (бэкенд):** заменить локальную имитацию отправки и проверки 6-значного кода на реальный API-сервис OTP и сохранение токена сессии в `DataStore`.
-2. **ИИ-ассистент (бэкенд):** подключить `AssistantChatViewModel` к реальному API ассистента кондоминиума вместо локального симулятора ответов в `CondominioRepository`.
-3. **Группа WhatsApp:** подставить реальную ссылку-приглашение конкретного кондоминиума (`https://chat.whatsapp.com/...`) из конфигурации или профиля жильца.
-4. **Лента объявлений (`Avisos`):** подключить получение актуальных объявлений с сервера и push-уведомления (FCM).
-5. **Типографика и UI-тестирование:** при необходимости добавить файлы шрифтов *Atkinson Hyperlegible*, *Poppins* и *Spline Sans Mono* в `app/src/main/res/font/`, а также провести визуальную проверку и аудит доступности (TalkBack, увеличенный системный шрифт) на эмуляторе или физическом устройстве.
+- **Etapa 1:** Подключение Firebase и реализация входа по номеру из списка жильцов.

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.condominiovirtual.app.WHATSAPP_GROUP_URL
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
@@ -65,15 +66,17 @@ fun HomeScreen(
     resident = resident,
     onOpenAssistant = onOpenAssistant,
     onOpenWhatsApp = {
-      val launchIntent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
-      if (launchIntent != null) {
+      if (WHATSAPP_GROUP_URL.isBlank() || WHATSAPP_GROUP_URL.contains("PLACEHOLDER")) {
+        showWhatsAppDialog = true
+      } else {
         try {
-          context.startActivity(launchIntent)
+          val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WHATSAPP_GROUP_URL))
+          context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
           showWhatsAppDialog = true
+        } catch (_: Exception) {
+          showWhatsAppDialog = true
         }
-      } else {
-        showWhatsAppDialog = true
       }
     },
     onLogout = onLogout,
