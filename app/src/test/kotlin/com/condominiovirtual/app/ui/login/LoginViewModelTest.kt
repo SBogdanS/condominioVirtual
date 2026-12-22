@@ -1,53 +1,83 @@
 package com.condominiovirtual.app.ui.login
 
+import com.condominiovirtual.app.data.FakeAuthRepository
+import com.condominiovirtual.app.data.ResidentProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
-  @Test
-  fun onPhoneChange_filtersNonDigitsAndCapsLength() {
-    val viewModel = LoginViewModel()
-    viewModel.onPhoneChange("912-345 67890123")
-    assertEquals("912345678901", viewModel.uiState.value.phoneDigits)
+  private val testDispatcher = StandardTestDispatcher()
+  private val fakeRepository = FakeAuthRepository(
+    validResidents = mapOf(
+      "K7M2QP" to ResidentProfile("Ana", "Apartamento 3.º Direito")
+    )
+  )
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(testDispatcher)
+  }
+
+  @After
+  fun tearDown() {
+    Dispatchers.resetMain()
   }
 
   @Test
-  fun onSendCodeClick_requiresAtLeastNineDigits() {
-    val viewModel = LoginViewModel()
-    viewModel.onPhoneChange("91234")
-    viewModel.onSendCodeClick()
-
-    assertFalse(viewModel.uiState.value.isCodeSent)
-    assertNotNull(viewModel.uiState.value.phoneError)
+  fun onInvitationCodeChange_formatsUppercaseAndRemovesWhitespace() {
+    val viewModel = LoginViewModel(fakeRepository)
+    viewModel.onInvitationCodeChange(" k7m 2qp ")
+    assertEquals("K7M2QP", viewModel.uiState.value.invitationCode)
   }
 
   @Test
-  fun onSendCodeClick_withValidPhone_marksCodeSent() {
-    val viewModel = LoginViewModel()
-    viewModel.onPhoneChange("912345678")
-    viewModel.onSendCodeClick()
-
-    assertTrue(viewModel.uiState.value.isCodeSent)
-    assertNull(viewModel.uiState.value.phoneError)
-  }
-
-  @Test
-  fun onLoginClick_requiresSixDigitCode() {
-    val viewModel = LoginViewModel()
+  fun onLoginClick_withEmptyCode_showsError() = runTest {
+    val viewModel = LoginViewModel(fakeRepository)
     var loggedIn = false
 
-    viewModel.onSmsCodeChange("123")
     viewModel.onLoginClick { loggedIn = true }
 
     assertFalse(loggedIn)
     assertNotNull(viewModel.uiState.value.codeError)
+    assertEquals("Introduza o código de convite.", viewModel.uiState.value.codeError)
+  }
 
-    viewModel.onSmsCodeChange("123456")
+  @Test
+  fun onLoginClick_withInvalidCode_showsError() = runTest {
+    val viewModel = LoginViewModel(fakeRepository)
+    var loggedIn = false
+
+    viewModel.onInvitationCodeChange("WRONG123")
     viewModel.onLoginClick { loggedIn = true }
+    advanceUntilIdle()
+
+    assertFalse(loggedIn)
+    assertNotNull(viewModel.uiState.value.codeError)
+    assertEquals("Código inválido. Contacte a administração.", viewModel.uiState.value.codeError)
+  }
+
+  @Test
+  fun onLoginClick_withValidCode_succeeds() = runTest {
+    val viewModel = LoginViewModel(fakeRepository)
+    var loggedIn = false
+
+    viewModel.onInvitationCodeChange("K7M2QP")
+    viewModel.onLoginClick { loggedIn = true }
+    advanceUntilIdle()
 
     assertTrue(loggedIn)
     assertNull(viewModel.uiState.value.codeError)

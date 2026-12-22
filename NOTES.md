@@ -19,19 +19,32 @@
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Theme.kt`
 - [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute`.
 - [x] Реализованы 3 нативных экрана:
-  - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод номера телефона с группировкой цифр, кнопка «Receber código» с баннером подтверждения отправки SMS, моноширинное поле 6-значного кода (`000 000`), валидация и кнопка «Entrar».
-  - **Главная (`HomeScreen.kt`):** приветствие жильца (`Bem-vinda, Ana`), бейдж квартиры (`Apartamento 3.º Direito`), кнопка выхода (`Sair`), интерактивная карточка перехода к ИИ-ассистенту, карточка группы WhatsApp (открытие по ссылке через `Intent.ACTION_VIEW` с `AppConfig.WHATSAPP_GROUP_URL` или информативный диалог при отсутствии/незаданной ссылке) и карточка объявлений (`Avisos`).
-  - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** верхняя панель с кнопкой возврата, лента сообщений со стартовой перепиской и автоскроллом, нижнее поле ввода с кнопкой отправки и локальным симулятором ответов на `pt-PT`.
-- [x] Добавлены модульные тесты (`LoginViewModelTest.kt` — 4 теста, `AssistantChatViewModelTest.kt` — 2 теста).
-- [x] Проверена сборка и тесты (`./gradlew assembleDebug testDebugUnitTest`): 6/6 тестов прошли, собран `app/build/outputs/apk/debug/app-debug.apk`.
+  - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод кода приглашения, приведение к верхнему регистру, отсечение пробелов, валидация и обработка ошибок Firebase Auth/Firestore на португальском.
+  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), загруженное из Firestore (`residents/{code}`), кнопка выхода (`Sair`), карточка ИИ-ассистента, карточка WhatsApp и объявлений (`Avisos`).
+  - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** лента сообщений с автоскроллом и локальным ассистентом на `pt-PT`.
 - [x] **Etapa 0:**
   - Создан файл `AppConfig.kt` с константой `WHATSAPP_GROUP_URL`.
   - Кнопка WhatsApp переведена на запуск ссылки через `Intent(Intent.ACTION_VIEW, Uri.parse(...))` в `try/catch`.
   - Исправлена опечатка темы: `Theme.CondomNioVirtual` -> `Theme.CondominioVirtual` в `themes.xml` и `AndroidManifest.xml`.
-  - Все тестовые данные (имя, квартира, телефон администрации, расписание вывоза мусора) помечены комментариями `// TEST_DATA: заменить настоящими данными`.
-  - Выполнен commit: «Etapa 0: WhatsApp link, theme rename, test data markers».
+  - Все тестовые данные помечены комментариями `// TEST_DATA: заменить настоящими данными`.
+- [x] **Etapa 1 (Firebase Anonymous Auth + Firestore по коду приглашения):**
+  - Создан файл `firestore.rules` с правилами доступа для `residents/{code}` и `users/{uid}`.
+  - Подключены библиотеки Firebase (BoM `33.10.0`, Auth, Firestore) и `kotlinx-coroutines-play-services`.
+  - Реализована архитектура репозитория авторизации: интерфейс `AuthRepository`, бэкенд на Firebase (`FirebaseAuthRepository`) и тестовый репозиторий (`FakeAuthRepository`).
+  - Экран входа переведён на единственное поле «Código de convite» (автоматический uppercase, отсечение пробелов, обработка ошибок сетевого подключения и недействительного кода).
+  - Реализован автовход при старте приложения с экраном загрузки (`CircularProgressIndicator`) и кнопка выхода `Sair` (`signOut()`).
+  - Обновлены модульные тесты (`LoginViewModelTest.kt` — 4 теста, `AssistantChatViewModelTest.kt` — 2 теста).
+  - Проведена успешная сборка и тесты: 6/6 тестов прошли (`./gradlew assembleDebug testDebugUnitTest`).
 
 ---
 
-## Что дальше
-- **Etapa 1:** Подключение Firebase и реализация входа по номеру из списка жильцов.
+## Как создавать жильцов в консоли Firebase
+1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
+2. Создайте коллекцию с именем `residents` (если её еще нет).
+3. Добавьте документ:
+   - **ID документа:** Код приглашения в верхнем регистре без пробелов (например, `K7M2QP`).
+   - **Поля документа:**
+     - `name` (string): Имя и фамилия жильца (например, `Ana Silva`).
+     - `apartment` (string): Название/номер квартиры (например, `Apartamento 3.º Direito`).
+     - `active` (boolean): `true` (для активного жильца) или `false` (для заблокированного).
+     - `role` (string): `resident`.

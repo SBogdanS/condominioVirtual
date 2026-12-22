@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /residents/{code} {
+      allow get: if request.auth != null;
+      allow list, write: if false;
+    }
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/residents/$(request.resource.data.residentCode));
+      allow delete: if false;
+    }
+  }
+}

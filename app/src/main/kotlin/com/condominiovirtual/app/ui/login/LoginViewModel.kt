@@ -1,72 +1,69 @@
 package com.condominiovirtual.app.ui.login
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.condominiovirtual.app.data.AuthRepository
+import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.LoginResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class LoginUiState(
-  val phoneDigits: String = "",
-  val smsCodeDigits: String = "",
-  val isCodeSent: Boolean = false,
-  val phoneError: String? = null,
+  val invitationCode: String = "",
+  val isLoading: Boolean = false,
   val codeError: String? = null,
 )
 
-class LoginViewModel : ViewModel() {
+class LoginViewModel(
+  private val authRepository: AuthRepository = CondominioRepository.authRepository,
+) : ViewModel() {
   private val _uiState = MutableStateFlow(LoginUiState())
   val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
-  fun onPhoneChange(input: String) {
-    val digits = input.filter { it.isDigit() }.take(12)
+  fun onInvitationCodeChange(input: String) {
+    val formatted = input.uppercase().filter { !it.isWhitespace() }
     _uiState.update {
       it.copy(
-        phoneDigits = digits,
-        phoneError = null,
-      )
-    }
-  }
-
-  fun onSmsCodeChange(input: String) {
-    val digits = input.filter { it.isDigit() }.take(6)
-    _uiState.update {
-      it.copy(
-        smsCodeDigits = digits,
+        invitationCode = formatted,
         codeError = null,
       )
     }
   }
 
-  fun onSendCodeClick() {
-    val currentDigits = _uiState.value.phoneDigits
-    if (currentDigits.length < 9) {
+  fun onLoginClick(onSuccess: () -> Unit) {
+    val code = _uiState.value.invitationCode
+    if (code.isBlank()) {
       _uiState.update {
-        it.copy(
-          phoneError = "Introduza o número de telemóvel (mínimo 9 dígitos).",
-        )
+        it.copy(codeError = "Introduza o código de convite.")
       }
       return
     }
+
     _uiState.update {
       it.copy(
-        isCodeSent = true,
-        phoneError = null,
+        isLoading = true,
+        codeError = null,
       )
     }
-  }
 
-  fun onLoginClick(onSuccess: () -> Unit) {
-    val currentCode = _uiState.value.smsCodeDigits
-    if (currentCode.length != 6) {
-      _uiState.update {
-        it.copy(
-          codeError = "Introduza o código de 6 dígitos recebido por SMS.",
-        )
+    viewModelScope.launch {
+      when (val result = authRepository.loginWithInvitationCode(code)) {
+        is LoginResult.Success -> {
+          _uiState.update { it.copy(isLoading = false) }
+          onSuccess()
+        }
+        is LoginResult.Error -> {
+          _uiState.update {
+            it.copy(
+              isLoading = false,
+              codeError = result.message,
+            )
+          }
+        }
       }
-      return
     }
-    _uiState.update { it.copy(codeError = null) }
-    onSuccess()
   }
 }
