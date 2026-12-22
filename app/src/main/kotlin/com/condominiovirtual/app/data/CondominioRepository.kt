@@ -4,11 +4,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class ResidentProfile(
-  val name: String,
-  val apartment: String,
-)
-
 enum class MessageSender {
   ASSISTANT,
   RESIDENT,
@@ -23,6 +18,7 @@ data class ChatMessage(
 
 object CondominioRepository {
   var authRepository: AuthRepository = FirebaseAuthRepository()
+  var avisosRepository: AvisosRepository = FirestoreAvisosRepository()
 
   val defaultResident = ResidentProfile(
     name = "Ana", // TEST_DATA: заменить настоящими данными

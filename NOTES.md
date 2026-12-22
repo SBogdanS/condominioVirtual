@@ -7,6 +7,7 @@
   1. `Entrar (Login)` (`node_7927170726639397169`)
   2. `Início (Home)` (`node_6549146486512760210`)
   3. `Assistente do condomínio` (`node_4859927681700112787`)
+  4. `Avisos` (Лента объявлений и публикация для админов)
 
 ---
 
@@ -17,11 +18,12 @@
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Color.kt`
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Type.kt`
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Theme.kt`
-- [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute`.
-- [x] Реализованы 3 нативных экрана:
+- [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute` ↔ `AvisosRoute`.
+- [x] Реализованы нативные экраны:
   - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод кода приглашения, приведение к верхнему регистру, отсечение пробелов, валидация и обработка ошибок Firebase Auth/Firestore на португальском.
-  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), загруженное из Firestore (`residents/{code}`), кнопка выхода (`Sair`), карточка ИИ-ассистента, карточка WhatsApp и объявлений (`Avisos`).
+  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), кликабельная карточка перехода к объявлениям (`Avisos`), кнопка выхода (`Sair`), карточка ИИ-ассистента и WhatsApp.
   - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** лента сообщений с автоскроллом и локальным ассистентом на `pt-PT`.
+  - **Лента объявлений (`AvisosScreen.kt`, `AvisosViewModel.kt`, `AvisosRepository.kt`):** лента объявлений в реальном времени (snapshot listener, до 50 последних), отображение заголовка, текста, имени автора и даты на `pt-PT`. Диалог публикации «Novo aviso» показывается только пользователям с ролями `admin`.
 - [x] **Etapa 0:**
   - Создан файл `AppConfig.kt` с константой `WHATSAPP_GROUP_URL`.
   - Кнопка WhatsApp переведена на запуск ссылки через `Intent(Intent.ACTION_VIEW, Uri.parse(...))` в `try/catch`.
@@ -31,20 +33,40 @@
   - Создан файл `firestore.rules` с правилами доступа для `residents/{code}` и `users/{uid}`.
   - Подключены библиотеки Firebase (BoM `33.10.0`, Auth, Firestore) и `kotlinx-coroutines-play-services`.
   - Реализована архитектура репозитория авторизации: интерфейс `AuthRepository`, бэкенд на Firebase (`FirebaseAuthRepository`) и тестовый репозиторий (`FakeAuthRepository`).
-  - Экран входа переведён на единственное поле «Código de convite» (автоматический uppercase, отсечение пробелов, обработка ошибок сетевого подключения и недействительного кода).
+  - Экран входа переведён на единственное поле «Código de convite».
   - Реализован автовход при старте приложения с экраном загрузки (`CircularProgressIndicator`) и кнопка выхода `Sair` (`signOut()`).
-  - Обновлены модульные тесты (`LoginViewModelTest.kt` — 4 теста, `AssistantChatViewModelTest.kt` — 2 теста).
-  - Проведена успешная сборка и тесты: 6/6 тестов прошли (`./gradlew assembleDebug testDebugUnitTest`).
+- [x] **Etapa 2 (Лента и публикация объявлений Avisos):**
+  - Расширен `ResidentProfile`: добавлено поле `role: String = "resident"` и хелпер `isAdmin`.
+  - Создан репозиторий `AvisosRepository` (`FirestoreAvisosRepository` & `FakeAvisosRepository`).
+  - В `firestore.rules` добавлены функции `isResident()` и `isAdmin()` и правила валидации для коллекции `avisos/{id}`.
+  - Реализован экран `AvisosScreen`: верхняя панель с кнопкой возврата, состояния загрузки, пустого списка («Ainda não há avisos.») и ошибки, карточки объявлений с форматированием даты на `pt-PT`.
+  - Для администраторов (`role == "admin"`) добавлена кнопка и диалоговое окно «Novo aviso» с валидацией длины (заголовок 1–120, текст 1–2000) и индикатором публикации.
+  - Написано 6 unit-тестов в `AvisosViewModelTest.kt` (всего 12 тестов пройдены успешно: `./gradlew assembleDebug testDebugUnitTest`).
 
 ---
 
-## Как создавать жильцов в консоли Firebase
-1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
-2. Создайте коллекцию с именем `residents` (если её еще нет).
-3. Добавьте документ:
-   - **ID документа:** Код приглашения в верхнем регистре без пробелов (например, `K7M2QP`).
-   - **Поля документа:**
-     - `name` (string): Имя и фамилия жильца (например, `Ana Silva`).
-     - `apartment` (string): Название/номер квартиры (например, `Apartamento 3.º Direito`).
-     - `active` (boolean): `true` (для активного жильца) или `false` (для заблокированного).
-     - `role` (string): `resident`.
+## Настройка Firebase и администраторов
+
+### 1. Как назначить администратора в Firebase Console
+1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ коллекция `residents`.
+2. Выберите нужный документ жильца (например, `K7M2QP`).
+3. Добавьте или измените поле:
+   - **`role`** (string) ➔ установите значение **`admin`**.
+4. У обычных жильцов значение должно быть `resident` (или поле может отсутствовать).
+
+### 2. Опубликовать правила Firestore
+1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ вкладка **Rules**.
+2. Вставьте полное содержимое файла `firestore.rules` из проекта.
+3. Нажмите кнопку **Publish**.
+
+### 3. Структура документов в коллекции `avisos`
+Документы создаются администраторами через приложение или вручную в консоли:
+* **`title`** (string): Заголовок объявления (1–120 символов).
+* **`body`** (string): Текст объявления (1–2000 символов).
+* **`authorName`** (string): Имя автора/администратора.
+* **`createdAt`** (timestamp): Серверная метка времени (`FieldValue.serverTimestamp()`).
+
+---
+
+## Что дальше
+- **Etapa 3:** Заявки и инциденты (`ocorrências`) от жильцов с отслеживанием статуса и комментариями.

@@ -18,6 +18,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.condominiovirtual.app.data.AuthRepository
 import com.condominiovirtual.app.data.AuthState
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.ui.avisos.AvisosScreen
 import com.condominiovirtual.app.ui.chat.AssistantChatScreen
 import com.condominiovirtual.app.ui.home.HomeScreen
 import com.condominiovirtual.app.ui.login.LoginScreen
@@ -72,6 +73,9 @@ fun MainNavigation(
               onOpenAssistant = {
                 backStack.add(AssistantChatRoute)
               },
+              onOpenAvisos = {
+                backStack.add(AvisosRoute)
+              },
               onLogout = {
                 coroutineScope.launch {
                   authRepository.logout()
@@ -82,6 +86,14 @@ fun MainNavigation(
 
           entry<AssistantChatRoute> {
             AssistantChatScreen(
+              onBackClick = {
+                backStack.removeLastOrNull()
+              },
+            )
+          }
+
+          entry<AvisosRoute> {
+            AvisosScreen(
               onBackClick = {
                 backStack.removeLastOrNull()
               },
@@ -113,6 +125,9 @@ fun MainNavigation(
               onOpenAssistant = {
                 backStack.add(AssistantChatRoute)
               },
+              onOpenAvisos = {
+                backStack.add(AvisosRoute)
+              },
               onLogout = {
                 coroutineScope.launch {
                   authRepository.logout()
@@ -123,6 +138,15 @@ fun MainNavigation(
 
           entry<AssistantChatRoute> {
             AssistantChatScreen(
+              onBackClick = {
+                backStack.removeLastOrNull()
+              },
+            )
+          }
+
+          entry<AvisosRoute> {
+            AvisosScreen(
+              resident = state.profile,
               onBackClick = {
                 backStack.removeLastOrNull()
               },

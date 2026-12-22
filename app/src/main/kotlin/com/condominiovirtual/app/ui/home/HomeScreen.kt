@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +54,7 @@ import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
 @Composable
 fun HomeScreen(
   onOpenAssistant: () -> Unit,
+  onOpenAvisos: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
   resident: ResidentProfile = CondominioRepository.defaultResident,
@@ -65,6 +65,7 @@ fun HomeScreen(
   HomeScreenContent(
     resident = resident,
     onOpenAssistant = onOpenAssistant,
+    onOpenAvisos = onOpenAvisos,
     onOpenWhatsApp = {
       if (WHATSAPP_GROUP_URL.isBlank() || WHATSAPP_GROUP_URL.contains("PLACEHOLDER")) {
         showWhatsAppDialog = true
@@ -118,6 +119,7 @@ fun HomeScreen(
 internal fun HomeScreenContent(
   resident: ResidentProfile,
   onOpenAssistant: () -> Unit,
+  onOpenAvisos: () -> Unit,
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
@@ -223,7 +225,15 @@ internal fun HomeScreenContent(
           onClick = onOpenWhatsApp,
         )
 
-        NoticesCard()
+        HomeInteractiveCard(
+          title = "Avisos",
+          subtitle = "Consultar avisos do condomínio",
+          leadingIcon = Icons.Filled.Campaign,
+          leadingContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+          leadingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          trailingIcon = Icons.Rounded.ChevronRight,
+          onClick = onOpenAvisos,
+        )
       }
     }
   }
@@ -297,55 +307,6 @@ private fun HomeInteractiveCard(
   }
 }
 
-@Composable
-private fun NoticesCard(modifier: Modifier = Modifier) {
-  Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(24.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(24.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.tertiaryContainer),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Campaign,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.size(28.dp),
-          )
-        }
-
-        Text(
-          text = "Avisos",
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      }
-
-      Text(
-        text = "Em breve os avisos aparecerão aqui",
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-  }
-}
-
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 private fun HomeScreenPreview() {
@@ -353,6 +314,7 @@ private fun HomeScreenPreview() {
     HomeScreenContent(
       resident = CondominioRepository.defaultResident,
       onOpenAssistant = {},
+      onOpenAvisos = {},
       onOpenWhatsApp = {},
       onLogout = {},
     )

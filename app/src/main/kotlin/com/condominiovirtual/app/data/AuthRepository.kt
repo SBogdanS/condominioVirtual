@@ -1,6 +1,5 @@
 package com.condominiovirtual.app.data
 
-import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.ktx.auth
@@ -11,6 +10,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
+
+data class ResidentProfile(
+  val name: String,
+  val apartment: String,
+  val role: String = "resident",
+) {
+  val isAdmin: Boolean get() = role == "admin"
+}
 
 sealed interface AuthState {
   data object Loading : AuthState
@@ -59,9 +66,10 @@ class FirebaseAuthRepository : AuthRepository {
       val isActive = residentDoc.getBoolean("active") == true
       val name = residentDoc.getString("name") ?: ""
       val apartment = residentDoc.getString("apartment") ?: ""
+      val role = residentDoc.getString("role") ?: "resident"
 
       if (residentDoc.exists() && isActive) {
-        _authState.value = AuthState.LoggedIn(ResidentProfile(name, apartment))
+        _authState.value = AuthState.LoggedIn(ResidentProfile(name, apartment, role))
       } else {
         auth.signOut()
         _authState.value = AuthState.LoggedOut
@@ -91,7 +99,8 @@ class FirebaseAuthRepository : AuthRepository {
 
       val name = residentDoc.getString("name") ?: ""
       val apartment = residentDoc.getString("apartment") ?: ""
-      val profile = ResidentProfile(name, apartment)
+      val role = residentDoc.getString("role") ?: "resident"
+      val profile = ResidentProfile(name, apartment, role)
 
       val uid = currentUser.uid
       firestore.collection("users").document(uid)

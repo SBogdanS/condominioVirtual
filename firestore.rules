@@ -1,15 +1,42 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isResident() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/residents/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode)).data.active == true;
+    }
+
+    function isAdmin() {
+      return isResident()
+        && get(/databases/$(database)/documents/residents/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode)).data.role == 'admin';
+    }
+
     match /residents/{code} {
       allow get: if request.auth != null;
       allow list, write: if false;
     }
+
     match /users/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
         && exists(/databases/$(database)/documents/residents/$(request.resource.data.residentCode));
       allow delete: if false;
+    }
+
+    match /avisos/{id} {
+      allow read: if isResident();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'body', 'authorName', 'createdAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }
