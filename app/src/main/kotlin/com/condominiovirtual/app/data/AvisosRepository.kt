@@ -1,7 +1,9 @@
 package com.condominiovirtual.app.data
 
+import android.util.Log
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import java.util.Date
 import kotlinx.coroutines.channels.awaitClose
@@ -41,7 +43,18 @@ class FirestoreAvisosRepository : AvisosRepository {
 
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
-        trySend(AvisosFeedState.Error("Não foi possível carregar os avisos."))
+        Log.e("FirestoreAvisosRepo", "Failed to load avisos: ${error.code}", error)
+        val message = when (error.code) {
+          FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            "Não foi possível carregar os avisos (PERMISSION_DENIED). Verifique as regras do Firestore."
+          FirebaseFirestoreException.Code.UNAVAILABLE ->
+            "Não foi possível carregar os avisos (UNAVAILABLE). Verifique a ligação à internet."
+          FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+            "Não foi possível carregar os avisos (FAILED_PRECONDITION)."
+          else ->
+            "Não foi possível carregar os avisos (${error.code})."
+        }
+        trySend(AvisosFeedState.Error(message))
         return@addSnapshotListener
       }
 

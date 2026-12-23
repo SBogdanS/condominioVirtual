@@ -2,23 +2,32 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isResident() {
+    function hasUserDoc() {
       return request.auth != null
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/residents/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode)).data.active == true;
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myCode() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('residentCode', '');
+    }
+
+    function myResidentData() {
+      return get(/databases/$(database)/documents/residents/$(myCode())).data;
+    }
+
+    function isResident() {
+      return hasUserDoc()
+        && myCode() != ''
+        && myResidentData().get('active', false) == true;
     }
 
     function isAdmin() {
       return isResident()
-        && get(/databases/$(database)/documents/residents/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode)).data.role == 'admin';
-    }
-
-    function myCode() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode;
+        && myResidentData().get('role', '') == 'admin';
     }
 
     function myApartment() {
-      return get(/databases/$(database)/documents/residents/$(myCode())).data.apartment;
+      return myResidentData().get('apartment', '');
     }
 
     match /residents/{code} {

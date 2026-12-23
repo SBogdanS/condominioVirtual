@@ -1,8 +1,10 @@
 package com.condominiovirtual.app.data
 
+import android.util.Log
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import java.util.Date
 import kotlinx.coroutines.channels.awaitClose
@@ -97,7 +99,8 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
 
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
-        trySend(OcorrenciasFeedState.Error("Não foiível carregar as ocorrências."))
+        Log.e("FirestoreOcorrencias", "Failed to load resident ocorrencias: ${error.code}", error)
+        trySend(OcorrenciasFeedState.Error(formatFeedError(error)))
         return@addSnapshotListener
       }
 
@@ -122,7 +125,8 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
 
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
-        trySend(OcorrenciasFeedState.Error("Não foi possível carregar as ocorrências."))
+        Log.e("FirestoreOcorrencias", "Failed to load admin ocorrencias: ${error.code}", error)
+        trySend(OcorrenciasFeedState.Error(formatFeedError(error)))
         return@addSnapshotListener
       }
 
@@ -251,6 +255,17 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       resolvedAt = (map["resolvedAt"] as? Timestamp)?.toDate(),
       adminNote = map["adminNote"] as? String ?: "",
     )
+  }
+
+  private fun formatFeedError(error: FirebaseFirestoreException): String = when (error.code) {
+    FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+      "Não foi possível carregar as ocorrências (PERMISSION_DENIED). Verifique as regras do Firestore."
+    FirebaseFirestoreException.Code.UNAVAILABLE ->
+      "Não foi possível carregar as ocorrências (UNAVAILABLE). Verifique a ligação à internet."
+    FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+      "Não foi possível carregar as ocorrências (FAILED_PRECONDITION)."
+    else ->
+      "Não foi possível carregar as ocorrências (${error.code})."
   }
 }
 
