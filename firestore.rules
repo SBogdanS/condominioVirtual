@@ -57,8 +57,7 @@ service cloud.firestore {
     }
 
     match /ocorrencias/{id} {
-      allow read: if isAdmin()
-        || (isResident() && resource.data.apartment == myApartment());
+      allow read: if isResident();
       allow create: if isResident()
         && request.resource.data.keys().hasOnly(['category', 'location', 'description', 'urgent', 'hasPhoto', 'status', 'residentCode', 'residentName', 'apartment', 'createdAt'])
         && request.resource.data.residentCode == myCode()
@@ -76,8 +75,7 @@ service cloud.firestore {
     }
 
     match /ocorrenciasFotos/{id} {
-      allow read: if isAdmin()
-        || (isResident() && resource.data.apartment == myApartment());
+      allow read: if isResident();
       allow create: if isResident()
         && request.resource.data.keys().hasOnly(['data', 'residentCode', 'apartment', 'createdAt'])
         && request.resource.data.residentCode == myCode()

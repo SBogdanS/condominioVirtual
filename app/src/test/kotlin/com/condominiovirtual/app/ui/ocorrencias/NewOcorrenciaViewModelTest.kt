@@ -1,6 +1,7 @@
 package com.condominiovirtual.app.ui.ocorrencias
 
 import com.condominiovirtual.app.data.FakeOcorrenciasRepository
+import com.condominiovirtual.app.data.Ocorrencia
 import com.condominiovirtual.app.data.ResidentProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,5 +88,27 @@ class NewOcorrenciaViewModelTest {
     assertFalse(successCalled)
     assertNotNull(viewModel.uiState.value.submitError)
     assertEquals("Não foi possível enviar a ocorrência. Tente novamente.", viewModel.uiState.value.submitError)
+  }
+
+  @Test
+  fun duplicateDetection_detectsOpenMatchingOcorrencia() = runTest {
+    val existing = Ocorrencia(
+      id = "dup-1",
+      category = "elevador",
+      location = "entrada",
+      status = "recebida",
+    )
+    val repository = FakeOcorrenciasRepository(initialOcorrencias = listOf(existing))
+    val viewModel = NewOcorrenciaViewModel(repository)
+
+    val resident = ResidentProfile("Ana", "Apt 1", code = "K7M2QP")
+    viewModel.initFeed(resident)
+    advanceUntilIdle()
+
+    viewModel.onCategorySelect("elevador")
+    viewModel.onLocationSelect("entrada")
+
+    assertNotNull(viewModel.uiState.value.duplicateOcorrencia)
+    assertEquals("dup-1", viewModel.uiState.value.duplicateOcorrencia?.id)
   }
 }

@@ -95,7 +95,8 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
     trySend(OcorrenciasFeedState.Loading)
 
     val query = firestore.collection("ocorrencias")
-      .whereEqualTo("apartment", apartment)
+      .orderBy("createdAt", Query.Direction.DESCENDING)
+      .limit(100)
 
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
@@ -107,7 +108,7 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       if (snapshot != null) {
         val list = snapshot.documents.mapNotNull { doc ->
           parseOcorrencia(doc.id, doc.data ?: emptyMap())
-        }.sortedByDescending { it.createdAt }
+        }
 
         trySend(OcorrenciasFeedState.Success(list))
       }
@@ -283,10 +284,8 @@ class FakeOcorrenciasRepository(
     if (shouldFailFeed) {
       trySend(OcorrenciasFeedState.Error("Não foi possível carregar as ocorrências."))
     } else {
-      val filtered = _ocorrencias.value
-        .filter { it.apartment == apartment }
-        .sortedByDescending { it.createdAt }
-      trySend(OcorrenciasFeedState.Success(filtered))
+      val sorted = _ocorrencias.value.sortedByDescending { it.createdAt }
+      trySend(OcorrenciasFeedState.Success(sorted))
     }
     awaitClose {}
   }

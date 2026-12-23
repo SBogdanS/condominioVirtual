@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
@@ -25,13 +26,12 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Elevator
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +94,12 @@ internal fun OcorrenciasListContent(
   onStatusFilterChange: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val filters = if (resident.isAdmin) {
+    listOf("Todas", "Recebidas", "Em curso", "Resolvidas", "As minhas")
+  } else {
+    listOf("Todas", "Abertas", "Resolvidas", "As minhas")
+  }
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.surface,
@@ -116,12 +122,11 @@ internal fun OcorrenciasListContent(
         .fillMaxSize()
         .padding(innerPadding),
     ) {
-      if (resident.isAdmin) {
-        StatusFilterBar(
-          selectedFilter = uiState.selectedStatusFilter,
-          onFilterSelected = onStatusFilterChange,
-        )
-      }
+      StatusFilterBar(
+        filters = filters,
+        selectedFilter = uiState.selectedStatusFilter,
+        onFilterSelected = onStatusFilterChange,
+      )
 
       Box(modifier = Modifier.fillMaxSize()) {
         when (val feed = uiState.feedState) {
@@ -151,17 +156,14 @@ internal fun OcorrenciasListContent(
           }
 
           is OcorrenciasFeedState.Success -> {
-            val filteredList = remember(feed.ocorrencias, uiState.selectedStatusFilter, resident.isAdmin) {
-              if (!resident.isAdmin || uiState.selectedStatusFilter == "Todas") {
-                feed.ocorrencias
-              } else {
-                val targetStatus = when (uiState.selectedStatusFilter) {
-                  "Recebidas" -> "recebida"
-                  "Em curso" -> "em_curso"
-                  "Resolvidas" -> "resolvida"
-                  else -> ""
-                }
-                feed.ocorrencias.filter { it.status == targetStatus }
+            val filteredList = remember(feed.ocorrencias, uiState.selectedStatusFilter, resident.code) {
+              when (uiState.selectedStatusFilter) {
+                "Abertas" -> feed.ocorrencias.filter { it.status != "resolvida" }
+                "Recebidas" -> feed.ocorrencias.filter { it.status == "recebida" }
+                "Em curso" -> feed.ocorrencias.filter { it.status == "em_curso" }
+                "Resolvidas" -> feed.ocorrencias.filter { it.status == "resolvida" }
+                "As minhas" -> feed.ocorrencias.filter { it.residentCode == resident.code }
+                else -> feed.ocorrencias
               }
             }
 
@@ -191,6 +193,7 @@ internal fun OcorrenciasListContent(
                 ) { ocorrencia ->
                   OcorrenciaItemCard(
                     ocorrencia = ocorrencia,
+                    currentResidentCode = resident.code,
                     isAdminView = resident.isAdmin,
                     onClick = { onOpenOcorrenciaDetail(ocorrencia.id) },
                   )
@@ -206,12 +209,11 @@ internal fun OcorrenciasListContent(
 
 @Composable
 private fun StatusFilterBar(
+  filters: List<String>,
   selectedFilter: String,
   onFilterSelected: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val filters = listOf("Todas", "Recebidas", "Em curso", "Resolvidas")
-
   LazyRow(
     modifier = modifier
       .fillMaxWidth()
@@ -290,6 +292,7 @@ private fun OcorrenciasTopBar(
 @Composable
 private fun OcorrenciaItemCard(
   ocorrencia: Ocorrencia,
+  currentResidentCode: String,
   isAdminView: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -302,6 +305,7 @@ private fun OcorrenciaItemCard(
       resolvedAt = ocorrencia.resolvedAt,
     )
   }
+  val isMyOcorrencia = currentResidentCode.isNotBlank() && ocorrencia.residentCode == currentResidentCode
 
   Surface(
     onClick = onClick,
@@ -376,6 +380,20 @@ private fun OcorrenciaItemCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          if (isMyOcorrencia) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+              Text(
+                text = "A minha",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+
           if (ocorrencia.urgent) {
             Surface(
               shape = CircleShape,
@@ -457,7 +475,7 @@ private fun getCategoryIcon(category: String): ImageVector {
     "limpeza" -> Icons.Filled.CleaningServices
     "garagem" -> Icons.Filled.DirectionsCar
     "agua" -> Icons.Filled.WaterDrop
-    "ruido" -> Icons.Filled.VolumeUp
+    "ruido" -> Icons.AutoMirrored.Filled.VolumeUp
     else -> Icons.Filled.Build
   }
 }
@@ -482,7 +500,7 @@ private fun OcorrenciasListScreenPreview() {
           ),
         ),
       ),
-      resident = ResidentProfile("Ana", "Apartamento 3.º Direito"),
+      resident = ResidentProfile("Ana", "Apartamento 3.º Direito", code = "K7M2QP"),
       onBackClick = {},
       onOpenNewOcorrencia = {},
       onOpenOcorrenciaDetail = {},

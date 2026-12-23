@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Build
@@ -39,8 +40,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Elevator
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +58,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -79,12 +82,17 @@ import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
 fun NewOcorrenciaScreen(
   onBackClick: () -> Unit,
   onSuccess: () -> Unit,
+  onOpenOcorrenciaDetail: (String) -> Unit = {},
   modifier: Modifier = Modifier,
   resident: ResidentProfile = CondominioRepository.defaultResident,
   viewModel: NewOcorrenciaViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+
+  LaunchedEffect(resident) {
+    viewModel.initFeed(resident)
+  }
 
   val photoPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia(),
@@ -107,6 +115,7 @@ fun NewOcorrenciaScreen(
       )
     },
     onRemovePhoto = viewModel::onRemovePhoto,
+    onOpenOcorrenciaDetail = onOpenOcorrenciaDetail,
     onSubmitClick = { viewModel.submitOcorrencia(resident, onSuccess) },
     modifier = modifier,
   )
@@ -123,6 +132,7 @@ internal fun NewOcorrenciaContent(
   onUrgentToggle: (Boolean) -> Unit,
   onAddPhotoClick: () -> Unit,
   onRemovePhoto: () -> Unit,
+  onOpenOcorrenciaDetail: (String) -> Unit,
   onSubmitClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -149,6 +159,18 @@ internal fun NewOcorrenciaContent(
   )
 
   val isFormValid = uiState.selectedCategory.isNotBlank() && uiState.selectedLocation.isNotBlank()
+  val duplicate = uiState.duplicateOcorrencia
+
+  val duplicateTimeAgo = remember(duplicate?.createdAt) {
+    if (duplicate != null) {
+      val display = OcorrenciaTimeFormatter.formatTime(
+        status = duplicate.status,
+        createdAt = duplicate.createdAt,
+        resolvedAt = duplicate.resolvedAt,
+      )
+      display.text.removePrefix("Aberta ")
+    } else ""
+  }
 
   val previewBitmap = remember(uiState.selectedPhotoUri) {
     uiState.selectedPhotoUri?.let { uri ->
@@ -370,6 +392,48 @@ internal fun NewOcorrenciaContent(
         }
       }
 
+      if (duplicate != null) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.tertiaryContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Info,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.size(24.dp),
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Já existe uma ocorrência aberta para este problema (${duplicate.statusDisplayName}, $duplicateTimeAgo).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+              )
+            }
+
+            TextButton(
+              onClick = { onOpenOcorrenciaDetail(duplicate.id) },
+            ) {
+              Text(
+                text = "Ver",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+        }
+      }
+
       if (uiState.submitError != null) {
         Text(
           text = uiState.submitError,
@@ -399,7 +463,10 @@ internal fun NewOcorrenciaContent(
             strokeWidth = 2.5.dp,
           )
         } else {
-          Text("Enviar ocorrência", style = MaterialTheme.typography.labelLarge)
+          Text(
+            text = if (duplicate != null) "Enviar mesmo assim" else "Enviar ocorrência",
+            style = MaterialTheme.typography.labelLarge,
+          )
         }
       }
     }
@@ -467,7 +534,7 @@ private fun getCategoryIcon(category: String): ImageVector {
     "limpeza" -> Icons.Filled.CleaningServices
     "garagem" -> Icons.Filled.DirectionsCar
     "agua" -> Icons.Filled.WaterDrop
-    "ruido" -> Icons.Filled.VolumeUp
+    "ruido" -> Icons.AutoMirrored.Filled.VolumeUp
     else -> Icons.Filled.Build
   }
 }
@@ -488,6 +555,7 @@ private fun NewOcorrenciaScreenPreview() {
       onUrgentToggle = {},
       onAddPhotoClick = {},
       onRemovePhoto = {},
+      onOpenOcorrenciaDetail = {},
       onSubmitClick = {},
     )
   }

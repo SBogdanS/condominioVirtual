@@ -126,6 +126,7 @@ fun MainNavigation(
             NewOcorrenciaScreen(
               onBackClick = { backStack.removeLastOrNull() },
               onSuccess = { backStack.removeLastOrNull() },
+              onOpenOcorrenciaDetail = { id -> backStack.add(OcorrenciaDetailRoute(id)) },
             )
           }
 
@@ -211,6 +212,7 @@ fun MainNavigation(
               resident = state.profile,
               onBackClick = { backStack.removeLastOrNull() },
               onSuccess = { backStack.removeLastOrNull() },
+              onOpenOcorrenciaDetail = { id -> backStack.add(OcorrenciaDetailRoute(id)) },
             )
           }
 

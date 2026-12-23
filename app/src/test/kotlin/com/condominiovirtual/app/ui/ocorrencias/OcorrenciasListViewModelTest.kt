@@ -33,20 +33,19 @@ class OcorrenciasListViewModelTest {
   }
 
   @Test
-  fun resident_loadsOnlyTheirApartmentOcorrencias() = runTest {
+  fun resident_loadsAllBuildingOcorrencias() = runTest {
     val o1 = Ocorrencia(id = "1", apartment = "Apt 1", category = "elevador", createdAt = Date())
     val o2 = Ocorrencia(id = "2", apartment = "Apt 2", category = "limpeza", createdAt = Date())
     val repository = FakeOcorrenciasRepository(initialOcorrencias = listOf(o1, o2))
     val viewModel = OcorrenciasListViewModel(repository)
 
-    viewModel.initFeed(ResidentProfile("Ana", "Apt 1"))
+    viewModel.initFeed(ResidentProfile("Ana", "Apt 1", code = "K7M2QP"))
     advanceUntilIdle()
 
     val state = viewModel.uiState.value.feedState
     assertTrue(state is OcorrenciasFeedState.Success)
     val list = (state as OcorrenciasFeedState.Success).ocorrencias
-    assertEquals(1, list.size)
-    assertEquals("Apt 1", list.first().apartment)
+    assertEquals(2, list.size)
   }
 
   @Test
@@ -56,7 +55,7 @@ class OcorrenciasListViewModelTest {
     val repository = FakeOcorrenciasRepository(initialOcorrencias = listOf(o1, o2))
     val viewModel = OcorrenciasListViewModel(repository)
 
-    viewModel.initFeed(ResidentProfile("Admin", "Apt 0", role = "admin"))
+    viewModel.initFeed(ResidentProfile("Admin", "Apt 0", role = "admin", code = "ADMIN1"))
     advanceUntilIdle()
 
     val state = viewModel.uiState.value.feedState
@@ -78,11 +77,11 @@ class OcorrenciasListViewModelTest {
   }
 
   @Test
-  fun adminFilter_changesSelectedFilter() {
+  fun filter_changesSelectedFilter() {
     val viewModel = OcorrenciasListViewModel(FakeOcorrenciasRepository())
     assertEquals("Todas", viewModel.uiState.value.selectedStatusFilter)
 
-    viewModel.onStatusFilterChange("Resolvidas")
-    assertEquals("Resolvidas", viewModel.uiState.value.selectedStatusFilter)
+    viewModel.onStatusFilterChange("As minhas")
+    assertEquals("As minhas", viewModel.uiState.value.selectedStatusFilter)
   }
 }

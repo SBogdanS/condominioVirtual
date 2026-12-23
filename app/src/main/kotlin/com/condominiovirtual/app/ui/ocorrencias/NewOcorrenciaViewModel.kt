@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.Ocorrencia
+import com.condominiovirtual.app.data.OcorrenciasFeedState
 import com.condominiovirtual.app.data.OcorrenciasRepository
 import com.condominiovirtual.app.data.ResidentProfile
 import com.condominiovirtual.app.util.PhotoCompressor
@@ -23,13 +25,39 @@ data class NewOcorrenciaUiState(
   val photoBase64: String? = null,
   val isSubmitting: Boolean = false,
   val submitError: String? = null,
-)
+  val existingOpenOcorrencias: List<Ocorrencia> = emptyList(),
+) {
+  val duplicateOcorrencia: Ocorrencia?
+    get() {
+      if (selectedCategory.isBlank() || selectedLocation.isBlank()) return null
+      return existingOpenOcorrencias.firstOrNull {
+        it.category == selectedCategory &&
+            it.location == selectedLocation &&
+            it.status != "resolvida"
+      }
+    }
+}
 
 class NewOcorrenciaViewModel(
   private val repository: OcorrenciasRepository = CondominioRepository.ocorrenciasRepository,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(NewOcorrenciaUiState())
   val uiState: StateFlow<NewOcorrenciaUiState> = _uiState.asStateFlow()
+
+  fun initFeed(resident: ResidentProfile) {
+    viewModelScope.launch {
+      val flow = if (resident.isAdmin) {
+        repository.getOcorrenciasForAdmin()
+      } else {
+        repository.getOcorrenciasForResident(resident.apartment)
+      }
+      flow.collect { feed ->
+        if (feed is OcorrenciasFeedState.Success) {
+          _uiState.update { it.copy(existingOpenOcorrencias = feed.ocorrencias) }
+        }
+      }
+    }
+  }
 
   fun onCategorySelect(category: String) {
     _uiState.update { it.copy(selectedCategory = category, submitError = null) }

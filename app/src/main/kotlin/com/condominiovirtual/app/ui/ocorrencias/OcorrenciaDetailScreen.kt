@@ -239,11 +239,19 @@ internal fun OcorrenciaDetailContent(
 
               // Resident info & Dates
               Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = "Apresentada por: ${item.residentName} (${item.apartment})",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
+                if (resident.isAdmin) {
+                  Text(
+                    text = "Apresentada por: ${item.residentName} (${item.apartment})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                } else if (resident.code.isNotBlank() && item.residentCode == resident.code) {
+                  Text(
+                    text = "A minha ocorrência",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
                 if (formattedCreatedDate.isNotBlank()) {
                   Text(
                     text = "Data: $formattedCreatedDate",
