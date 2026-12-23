@@ -13,6 +13,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/residents/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode)).data.role == 'admin';
     }
 
+    function myCode() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode;
+    }
+
+    function myApartment() {
+      return get(/databases/$(database)/documents/residents/$(myCode())).data.apartment;
+    }
+
     match /residents/{code} {
       allow get: if request.auth != null;
       allow list, write: if false;
@@ -35,6 +43,38 @@ service cloud.firestore {
         && request.resource.data.body is string
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /ocorrencias/{id} {
+      allow read: if isAdmin()
+        || (isResident() && resource.data.apartment == myApartment());
+      allow create: if isResident()
+        && request.resource.data.keys().hasOnly(['category', 'location', 'description', 'urgent', 'hasPhoto', 'status', 'residentCode', 'residentName', 'apartment', 'createdAt'])
+        && request.resource.data.residentCode == myCode()
+        && request.resource.data.apartment == myApartment()
+        && request.resource.data.status == 'recebida'
+        && request.resource.data.category in ['elevador', 'iluminacao', 'limpeza', 'garagem', 'agua', 'ruido', 'outro']
+        && request.resource.data.location in ['entrada', 'escadas', 'garagem', 'andar', 'exterior', 'outro']
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 1000
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt', 'resolvedAt'])
+        && request.resource.data.status in ['recebida', 'em_curso', 'resolvida'];
+      allow delete: if false;
+    }
+
+    match /ocorrenciasFotos/{id} {
+      allow read: if isAdmin()
+        || (isResident() && resource.data.apartment == myApartment());
+      allow create: if isResident()
+        && request.resource.data.keys().hasOnly(['data', 'residentCode', 'apartment', 'createdAt'])
+        && request.resource.data.residentCode == myCode()
+        && request.resource.data.apartment == myApartment()
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 700000
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
