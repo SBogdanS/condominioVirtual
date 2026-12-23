@@ -15,6 +15,7 @@ data class ResidentProfile(
   val name: String,
   val apartment: String,
   val role: String = "resident",
+  val code: String = "",
 ) {
   val isAdmin: Boolean get() = role == "admin"
 }
@@ -55,8 +56,8 @@ class FirebaseAuthRepository : AuthRepository {
     try {
       val uid = user.uid
       val userDoc = firestore.collection("users").document(uid).get().await()
-      val residentCode = userDoc.getString("residentCode")
-      if (residentCode.isNullOrBlank()) {
+      val residentCode = userDoc.getString("residentCode") ?: ""
+      if (residentCode.isBlank()) {
         auth.signOut()
         _authState.value = AuthState.LoggedOut
         return
@@ -69,7 +70,7 @@ class FirebaseAuthRepository : AuthRepository {
       val role = residentDoc.getString("role") ?: "resident"
 
       if (residentDoc.exists() && isActive) {
-        _authState.value = AuthState.LoggedIn(ResidentProfile(name, apartment, role))
+        _authState.value = AuthState.LoggedIn(ResidentProfile(name, apartment, role, residentCode))
       } else {
         auth.signOut()
         _authState.value = AuthState.LoggedOut
@@ -100,7 +101,7 @@ class FirebaseAuthRepository : AuthRepository {
       val name = residentDoc.getString("name") ?: ""
       val apartment = residentDoc.getString("apartment") ?: ""
       val role = residentDoc.getString("role") ?: "resident"
-      val profile = ResidentProfile(name, apartment, role)
+      val profile = ResidentProfile(name, apartment, role, normalizedCode)
 
       val uid = currentUser.uid
       firestore.collection("users").document(uid)
@@ -137,7 +138,7 @@ class FirebaseAuthRepository : AuthRepository {
 class FakeAuthRepository(
   initialState: AuthState = AuthState.LoggedOut,
   private val validResidents: Map<String, ResidentProfile> = mapOf(
-    "K7M2QP" to ResidentProfile("Ana", "Apartamento 3.º Direito")
+    "K7M2QP" to ResidentProfile("Ana", "Apartamento 3.º Direito", code = "K7M2QP")
   ),
 ) : AuthRepository {
   private val _authState = MutableStateFlow(initialState)

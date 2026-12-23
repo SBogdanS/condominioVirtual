@@ -12,8 +12,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.condominiovirtual.app.data.AuthRepository
 import com.condominiovirtual.app.data.AuthState
@@ -22,6 +25,9 @@ import com.condominiovirtual.app.ui.avisos.AvisosScreen
 import com.condominiovirtual.app.ui.chat.AssistantChatScreen
 import com.condominiovirtual.app.ui.home.HomeScreen
 import com.condominiovirtual.app.ui.login.LoginScreen
+import com.condominiovirtual.app.ui.ocorrencias.NewOcorrenciaScreen
+import com.condominiovirtual.app.ui.ocorrencias.OcorrenciaDetailScreen
+import com.condominiovirtual.app.ui.ocorrencias.OcorrenciasListScreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -54,10 +60,15 @@ fun MainNavigation(
 
     is AuthState.LoggedOut -> {
       val backStack = rememberNavBackStack(LoginRoute)
+      val entryDecorators = listOf<NavEntryDecorator<Any>>(
+        rememberSaveableStateHolderNavEntryDecorator(),
+        rememberViewModelStoreNavEntryDecorator(),
+      )
 
       NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
+        entryDecorators = entryDecorators,
         entryProvider = entryProvider {
           entry<LoginRoute> {
             LoginScreen(
@@ -75,6 +86,9 @@ fun MainNavigation(
               },
               onOpenAvisos = {
                 backStack.add(AvisosRoute)
+              },
+              onOpenOcorrencias = {
+                backStack.add(OcorrenciasRoute)
               },
               onLogout = {
                 coroutineScope.launch {
@@ -97,6 +111,28 @@ fun MainNavigation(
               onBackClick = {
                 backStack.removeLastOrNull()
               },
+            )
+          }
+
+          entry<OcorrenciasRoute> {
+            OcorrenciasListScreen(
+              onBackClick = { backStack.removeLastOrNull() },
+              onOpenNewOcorrencia = { backStack.add(NewOcorrenciaRoute) },
+              onOpenOcorrenciaDetail = { id -> backStack.add(OcorrenciaDetailRoute(id)) },
+            )
+          }
+
+          entry<NewOcorrenciaRoute> {
+            NewOcorrenciaScreen(
+              onBackClick = { backStack.removeLastOrNull() },
+              onSuccess = { backStack.removeLastOrNull() },
+            )
+          }
+
+          entry<OcorrenciaDetailRoute> { key ->
+            OcorrenciaDetailScreen(
+              ocorrenciaId = key.id,
+              onBackClick = { backStack.removeLastOrNull() },
             )
           }
         },
@@ -105,10 +141,15 @@ fun MainNavigation(
 
     is AuthState.LoggedIn -> {
       val backStack = rememberNavBackStack(HomeRoute)
+      val entryDecorators = listOf<NavEntryDecorator<Any>>(
+        rememberSaveableStateHolderNavEntryDecorator(),
+        rememberViewModelStoreNavEntryDecorator(),
+      )
 
       NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
+        entryDecorators = entryDecorators,
         entryProvider = entryProvider {
           entry<LoginRoute> {
             LoginScreen(
@@ -127,6 +168,9 @@ fun MainNavigation(
               },
               onOpenAvisos = {
                 backStack.add(AvisosRoute)
+              },
+              onOpenOcorrencias = {
+                backStack.add(OcorrenciasRoute)
               },
               onLogout = {
                 coroutineScope.launch {
@@ -150,6 +194,31 @@ fun MainNavigation(
               onBackClick = {
                 backStack.removeLastOrNull()
               },
+            )
+          }
+
+          entry<OcorrenciasRoute> {
+            OcorrenciasListScreen(
+              resident = state.profile,
+              onBackClick = { backStack.removeLastOrNull() },
+              onOpenNewOcorrencia = { backStack.add(NewOcorrenciaRoute) },
+              onOpenOcorrenciaDetail = { id -> backStack.add(OcorrenciaDetailRoute(id)) },
+            )
+          }
+
+          entry<NewOcorrenciaRoute> {
+            NewOcorrenciaScreen(
+              resident = state.profile,
+              onBackClick = { backStack.removeLastOrNull() },
+              onSuccess = { backStack.removeLastOrNull() },
+            )
+          }
+
+          entry<OcorrenciaDetailRoute> { key ->
+            OcorrenciaDetailScreen(
+              ocorrenciaId = key.id,
+              resident = state.profile,
+              onBackClick = { backStack.removeLastOrNull() },
             )
           }
         },

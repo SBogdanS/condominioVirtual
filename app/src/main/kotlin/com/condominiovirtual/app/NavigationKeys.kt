@@ -10,3 +10,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object AssistantChatRoute : NavKey
 
 @Serializable data object AvisosRoute : NavKey
+
+@Serializable data object OcorrenciasRoute : NavKey
+
+@Serializable data object NewOcorrenciaRoute : NavKey
+
+@Serializable data class OcorrenciaDetailRoute(val id: String) : NavKey

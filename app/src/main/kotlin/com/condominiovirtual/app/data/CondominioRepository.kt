@@ -19,6 +19,7 @@ data class ChatMessage(
 object CondominioRepository {
   var authRepository: AuthRepository = FirebaseAuthRepository()
   var avisosRepository: AvisosRepository = FirestoreAvisosRepository()
+  var ocorrenciasRepository: OcorrenciasRepository = FirestoreOcorrenciasRepository()
 
   val defaultResident = ResidentProfile(
     name = "Ana", // TEST_DATA: заменить настоящими данными

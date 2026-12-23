@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.SupportAgent
@@ -55,6 +56,7 @@ import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
 fun HomeScreen(
   onOpenAssistant: () -> Unit,
   onOpenAvisos: () -> Unit,
+  onOpenOcorrencias: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
   resident: ResidentProfile = CondominioRepository.defaultResident,
@@ -66,6 +68,7 @@ fun HomeScreen(
     resident = resident,
     onOpenAssistant = onOpenAssistant,
     onOpenAvisos = onOpenAvisos,
+    onOpenOcorrencias = onOpenOcorrencias,
     onOpenWhatsApp = {
       if (WHATSAPP_GROUP_URL.isBlank() || WHATSAPP_GROUP_URL.contains("PLACEHOLDER")) {
         showWhatsAppDialog = true
@@ -120,6 +123,7 @@ internal fun HomeScreenContent(
   resident: ResidentProfile,
   onOpenAssistant: () -> Unit,
   onOpenAvisos: () -> Unit,
+  onOpenOcorrencias: () -> Unit,
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
@@ -234,6 +238,16 @@ internal fun HomeScreenContent(
           trailingIcon = Icons.Rounded.ChevronRight,
           onClick = onOpenAvisos,
         )
+
+        HomeInteractiveCard(
+          title = "Ocorrências",
+          subtitle = "Comunicar um problema no condomínio",
+          leadingIcon = Icons.Filled.Build,
+          leadingContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+          leadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          trailingIcon = Icons.Rounded.ChevronRight,
+          onClick = onOpenOcorrencias,
+        )
       }
     }
   }
@@ -315,6 +329,7 @@ private fun HomeScreenPreview() {
       resident = CondominioRepository.defaultResident,
       onOpenAssistant = {},
       onOpenAvisos = {},
+      onOpenOcorrencias = {},
       onOpenWhatsApp = {},
       onLogout = {},
     )
