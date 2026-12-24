@@ -22,7 +22,7 @@
 - [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute` ↔ `AvisosRoute` ↔ `OcorrenciasRoute` ↔ `NewOcorrenciaRoute` ↔ `OcorrenciaDetailRoute(id)`.
 - [x] Реализованы нативные экраны:
   - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод кода приглашения, приведение к верхнему регистру, отсечение пробелов, валидация и обработка ошибок Firebase Auth/Firestore на португальском.
-  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), 4 карточки быстрых действий (ИИ-ассистент, WhatsApp, объявления `Avisos`, заявки `Ocorrências`), кнопка выхода (`Sair`).
+  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), 4 карточки быстрых действий (ИИ-ассистент, WhatsApp по динамической ссылке из Firestore, объявления `Avisos`, заявки `Ocorrências`), кнопка выхода (`Sair`).
   - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** лента сообщений с автоскроллом и локальным ассистентом на `pt-PT`.
   - **Лента объявлений (`AvisosScreen.kt`, `AvisosViewModel.kt`, `AvisosRepository.kt`):** лента объявлений в реальном времени (snapshot listener, до 50 последних), отображение заголовка, текста, имени автора и даты на `pt-PT`. Диалог публикации «Novo aviso» показывается только пользователям с ролями `admin`.
   - **Заявки и инциденты (`OcorrenciasListScreen.kt`, `NewOcorrenciaScreen.kt`, `OcorrenciaDetailScreen.kt`, `OcorrenciasRepository.kt`):**
@@ -33,20 +33,32 @@
     - Подсчёт времени («Aberta há 3 dias», «Resolvida em 2 dias») с подсветкой красным при открытой заявке от 3+ дней (`OCORRENCIA_ALERTA_DIAS = 3`).
     - Встроенное сжатие изображения (`PhotoCompressor.kt`) с поворотом EXIF, макс. размером стороны 1024px, качеством JPEG до <350 КБ и Base64 без переносов строк.
     - Одномоментная пакетная запись `WriteBatch` для документов `ocorrencias` и `ocorrenciasFotos`.
-- [x] **Etapa 3:**
-  - Обновлены правила `firestore.rules` для `ocorrencias/{id}` и `ocorrenciasFotos/{id}`.
-  - Написано 15 unit-тестов в `OcorrenciasListViewModelTest.kt`, `NewOcorrenciaViewModelTest.kt`, `OcorrenciaDetailViewModelTest.kt`, `OcorrenciaTimeFormatterTest.kt` (всего 27 тестов пройдены успешно: `./gradlew assembleDebug testDebugUnitTest`).
+- [x] **Динамическая ссылка на WhatsApp из Firestore (`ConfigRepository.kt`):**
+  - Создан репозиторий `ConfigRepository` (`FirestoreConfigRepository` и `FakeConfigRepository`).
+  - Ссылка считывается из Firestore документа `config/app` (поле `whatsappGroupUrl`).
+  - Константа `WHATSAPP_GROUP_URL` удалена из `AppConfig.kt`.
+  - При отсутствии ссылки или неверном формате (`https://chat.whatsapp.com/...`) выводится информативный диалог.
+  - При отсутствии сети или ошибке чтения выводится диалог *"Sem ligação. Tente novamente."*.
+  - В `firestore.rules` добавлена функция доступа `match /config/{id} { allow read: if isResident(); allow write: if false; }`.
+  - Написано 4 unit-теста в `ConfigRepositoryTest.kt` (всего **31 тест** успешно пройден: `./gradlew assembleDebug testDebugUnitTest`).
 
 ---
 
-## Настройка Firebase и структура коллекций Ocorrências
+## Настройка Firebase и структура коллекций
 
-### 1. Опубликовать правила Firestore
+### 1. Как создать документ конфигурации `config/app` в Firebase Console
+1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
+2. Создайте коллекцию **`config`**.
+3. Создайте документ с ID **`app`**.
+4. Добавьте поле:
+   - **`whatsappGroupUrl`** (string): ссылка-приглашение в группу WhatsApp (например, `https://chat.whatsapp.com/ABC123XYZ...`).
+
+### 2. Опубликовать правила Firestore
 1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ вкладка **Rules**.
 2. Скопируйте содержимое из файла `firestore.rules` в консоль.
 3. Нажмите кнопку **Publish**.
 
-### 2. Хранение фотографий без Cloud Storage
+### 3. Хранение фотографий без Cloud Storage
 Для соблюдения работы на бесплатном тарифе Spark фотографии сжимаются клиентской утилитой `PhotoCompressor.kt` (макс. 1024px, JPEG 40–70%, до 350 КБ) и сохраняются в отдельную коллекцию Firestore `ocorrenciasFotos/{id}` в виде строки Base64 (`NO_WRAP`). Документ фото подгружается точечно только на экране деталей заявки и только при `hasPhoto == true`.
 
 ---

@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +48,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.condominiovirtual.app.WHATSAPP_GROUP_URL
+import com.condominiovirtual.app.data.ConfigRepository
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -60,9 +62,13 @@ fun HomeScreen(
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
   resident: ResidentProfile = CondominioRepository.defaultResident,
+  configRepository: ConfigRepository = CondominioRepository.configRepository,
 ) {
   val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
   var showWhatsAppDialog by remember { mutableStateOf(false) }
+  var whatsappDialogMessage by remember { mutableStateOf("") }
+  var isCheckingWhatsApp by remember { mutableStateOf(false) }
 
   HomeScreenContent(
     resident = resident,
@@ -70,16 +76,35 @@ fun HomeScreen(
     onOpenAvisos = onOpenAvisos,
     onOpenOcorrencias = onOpenOcorrencias,
     onOpenWhatsApp = {
-      if (WHATSAPP_GROUP_URL.isBlank() || WHATSAPP_GROUP_URL.contains("PLACEHOLDER")) {
-        showWhatsAppDialog = true
-      } else {
-        try {
-          val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WHATSAPP_GROUP_URL))
-          context.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-          showWhatsAppDialog = true
-        } catch (_: Exception) {
-          showWhatsAppDialog = true
+      if (!isCheckingWhatsApp) {
+        isCheckingWhatsApp = true
+        coroutineScope.launch {
+          val result = configRepository.getWhatsappGroupUrl()
+          isCheckingWhatsApp = false
+          result.fold(
+            onSuccess = { rawUrl ->
+              val url = rawUrl?.trim() ?: ""
+              if (url.isEmpty() || !url.startsWith("https://chat.whatsapp.com/")) {
+                whatsappDialogMessage = "Não foi possível abrir o WhatsApp neste dispositivo ou a ligação de convite ainda não foi configurada pela administração."
+                showWhatsAppDialog = true
+              } else {
+                try {
+                  val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                  context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                  whatsappDialogMessage = "Não foi possível abrir o WhatsApp neste dispositivo ou a ligação de convite ainda não foi configurada pela administração."
+                  showWhatsAppDialog = true
+                } catch (_: Exception) {
+                  whatsappDialogMessage = "Não foi possível abrir o WhatsApp neste dispositivo ou a ligação de convite ainda não foi configurada pela administração."
+                  showWhatsAppDialog = true
+                }
+              }
+            },
+            onFailure = {
+              whatsappDialogMessage = "Sem ligação. Tente novamente."
+              showWhatsAppDialog = true
+            },
+          )
         }
       }
     },
@@ -100,7 +125,7 @@ fun HomeScreen(
       },
       text = {
         Text(
-          text = "Não foi possível abrir o WhatsApp neste dispositivo ou a ligação de convite ainda não foi configurada pela administração.",
+          text = whatsappDialogMessage,
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
