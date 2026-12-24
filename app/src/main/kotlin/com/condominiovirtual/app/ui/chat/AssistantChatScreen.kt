@@ -95,6 +95,8 @@ internal fun AssistantChatContent(
     bottomBar = {
       ChatComposerBar(
         draftMessage = uiState.draftMessage,
+        isAssistantTyping = uiState.isAssistantTyping,
+        rateLimitError = uiState.rateLimitError,
         onDraftChange = onDraftChange,
         onSendClick = onSendClick,
       )
@@ -270,6 +272,8 @@ private fun TypingIndicatorBubble(modifier: Modifier = Modifier) {
 @Composable
 private fun ChatComposerBar(
   draftMessage: String,
+  isAssistantTyping: Boolean,
+  rateLimitError: String?,
   onDraftChange: (String) -> Unit,
   onSendClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -280,6 +284,15 @@ private fun ChatComposerBar(
   ) {
     Column {
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      if (rateLimitError != null) {
+        Text(
+          text = rateLimitError,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+      }
 
       Row(
         modifier = Modifier
@@ -293,6 +306,7 @@ private fun ChatComposerBar(
         OutlinedTextField(
           value = draftMessage,
           onValueChange = onDraftChange,
+          enabled = !isAssistantTyping,
           modifier = Modifier
             .weight(1f)
             .heightIn(min = 56.dp),
@@ -313,6 +327,7 @@ private fun ChatComposerBar(
           colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
           ),
@@ -320,7 +335,7 @@ private fun ChatComposerBar(
 
         IconButton(
           onClick = onSendClick,
-          enabled = draftMessage.isNotBlank(),
+          enabled = draftMessage.isNotBlank() && !isAssistantTyping,
           modifier = Modifier.size(56.dp),
           colors = IconButtonDefaults.iconButtonColors(
             containerColor = MaterialTheme.colorScheme.primary,

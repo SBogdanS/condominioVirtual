@@ -6,7 +6,7 @@
 - **Экраны:**
   1. `Entrar (Login)` (`node_7927170726639397169`)
   2. `Início (Home)` (`node_6549146486512760210`)
-  3. `Assistente do condomínio` (`node_4859927681700112787`)
+  3. `Assistente do condomínio` (`node_4859927681700112787`) (ИИ-ассистент на Gemini)
   4. `Avisos` (Лента объявлений)
   5. `Ocorrências` (Список, подача заявки и карточка деталей)
 
@@ -20,48 +20,59 @@
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Type.kt`
   - `app/src/main/kotlin/com/condominiovirtual/app/ui/theme/Theme.kt`
 - [x] Реализована нативная навигация (`NavigationKeys.kt`, `Navigation.kt`, `MainActivity.kt`) между маршрутами `LoginRoute` → `HomeRoute` ↔ `AssistantChatRoute` ↔ `AvisosRoute` ↔ `OcorrenciasRoute` ↔ `NewOcorrenciaRoute` ↔ `OcorrenciaDetailRoute(id)`.
-- [x] Реализованы нативные экраны:
-  - **Вход (`LoginScreen.kt`, `LoginViewModel.kt`):** ввод кода приглашения, приведение к верхнему регистру, отсечение пробелов, валидация и обработка ошибок Firebase Auth/Firestore на португальском.
-  - **Главная (`HomeScreen.kt`):** динамическое отображение профиля жильца (`name` и `apartment`), 4 карточки быстрых действий (ИИ-ассистент, WhatsApp по динамической ссылке из Firestore, объявления `Avisos`, заявки `Ocorrências`), кнопка выхода (`Sair`).
-  - **Чат с ассистентом (`AssistantChatScreen.kt`, `AssistantChatViewModel.kt`, `CondominioRepository.kt`):** лента сообщений с автоскроллом и локальным ассистентом на `pt-PT`.
-  - **Лента объявлений (`AvisosScreen.kt`, `AvisosViewModel.kt`, `AvisosRepository.kt`):** лента объявлений в реальном времени (snapshot listener, до 50 последних), отображение заголовка, текста, имени автора и даты на `pt-PT`. Диалог публикации «Novo aviso» показывается только пользователям с ролями `admin`.
-  - **Заявки и инциденты (`OcorrenciasListScreen.kt`, `NewOcorrenciaScreen.kt`, `OcorrenciaDetailScreen.kt`, `OcorrenciasRepository.kt`):**
-    - Все активные жильцы видят все заявки дома. Правила `firestore.rules` обновлены на `allow read: if isResident()`.
-    - Фильтрация в памяти: для жильцов («Todas», «Abertas», «Resolvidas», «As minhas»), для администратора («Todas», «Recebidas», «Em curso», «Resolvidas», «As minhas»).
-    - Приватность: у обычных жильцов имя и квартира автора скрыты; на собственных заявках отображается бейдж «A minha». Администратор видит имя и квартиру автора.
-    - Обнаружение дубликатов на экране «Nova ocorrência»: при совпадении категории и места с открытой заявкой выводится предупреждение с кнопкой «Ver» и возможностью отправки («Enviar mesmo assim»).
-    - Подсчёт времени («Aberta há 3 dias», «Resolvida em 2 dias») с подсветкой красным при открытой заявке от 3+ дней (`OCORRENCIA_ALERTA_DIAS = 3`).
-    - Встроенное сжатие изображения (`PhotoCompressor.kt`) с поворотом EXIF, макс. размером стороны 1024px, качеством JPEG до <350 КБ и Base64 без переносов строк.
-    - Одномоментная пакетная запись `WriteBatch` для документов `ocorrencias` и `ocorrenciasFotos`.
-- [x] **Динамическая ссылка на WhatsApp из Firestore (`ConfigRepository.kt`):**
-  - Создан репозиторий `ConfigRepository` (`FirestoreConfigRepository` и `FakeConfigRepository`).
-  - Ссылка считывается из Firestore документа `config/app` (поле `whatsappGroupUrl`).
-  - Константа `WHATSAPP_GROUP_URL` удалена из `AppConfig.kt`.
-  - При отсутствии ссылки или неверном формате (`https://chat.whatsapp.com/...`) выводится информативный диалог.
-  - При отсутствии сети или ошибке чтения выводится диалог *"Sem ligação. Tente novamente."*.
-  - В `firestore.rules` добавлена функция доступа `match /config/{id} { allow read: if isResident(); allow write: if false; }`.
-  - Написано 4 unit-теста в `ConfigRepositoryTest.kt` (всего **31 тест** успешно пройден: `./gradlew assembleDebug testDebugUnitTest`).
+- [x] **Etapa 0:**
+  - Создан файл `AppConfig.kt` с настройками приложения.
+  - Кнопка WhatsApp переведена на запуск ссылки через `Intent(Intent.ACTION_VIEW, Uri.parse(...))` в `try/catch`.
+  - Исправлена опечатка темы в `themes.xml` и `AndroidManifest.xml`.
+- [x] **Etapa 1 (Firebase Anonymous Auth + Firestore по коду приглашения):**
+  - Создан файл `firestore.rules` с правилами доступа для `residents/{code}` и `users/{uid}`.
+  - Подключены библиотеки Firebase (BoM `33.10.0`, Auth, Firestore) и `kotlinx-coroutines-play-services`.
+  - Реализована архитектура репозитория авторизации (`AuthRepository`).
+  - Реализован автовход при старте приложения с экраном загрузки (`CircularProgressIndicator`) и кнопка выхода `Sair` (`signOut()`).
+- [x] **Etapa 2 (Лента и публикация объявлений Avisos):**
+  - Расширен `ResidentProfile`: добавлено поле `role: String = "resident"` и хелпер `isAdmin`.
+  - Создан репозиторий `AvisosRepository`.
+  - Реализован экран `AvisosScreen`: подписка в реальном времени, публикации «Novo aviso» только для `admin`.
+- [x] **Etapa 3 (Ocorrências):**
+  - Обновлены правила `firestore.rules` для `ocorrencias/{id}` и `ocorrenciasFotos/{id}`.
+  - Очистка ViewModels при закрытии экрана с помощью `entryDecorators` (`rememberSaveableStateHolderNavEntryDecorator()`, `rememberViewModelStoreNavEntryDecorator()`).
+  - Все жильцы видят заявки дома (`allow read: if isResident();`), фильтры в памяти, бейдж «A minha» для своих заявок, предупреждение о дубликатах на экране подачи.
+  - Сжатие фотографий (`PhotoCompressor.kt`) без платных сервисов (до 1024px, JPEG <350 КБ, Base64).
+- [x] **Etapa 4 (Виртуальный помощник на Gemini via Firebase AI Logic):**
+  - Использован официальный SDK `com.google.firebase:firebase-vertexai` (Gemini Developer API / free tier) без изменения Firebase BoM (`33.10.0`). Ключи API не хранятся в приложении.
+  - Название модели считывается из Firestore `config/app.assistantModel` (запасная модель в `AppConfig.DEFAULT_ASSISTANT_MODEL = "gemini-1.5-flash"`).
+  - Создан репозиторий `AssistantRepository` (`FirebaseAssistantRepository` и `FakeAssistantRepository`).
+  - Создан билдер системных инструкций `SystemInstructionBuilder.kt` на португальском (`pt-PT`), формирующий инструкции по документам из коллекции `knowledge` (сортировка по `order`, ограничение объёма до 30 000 символов).
+  - При отсутствии документов в `knowledge` ассистент отвечает, что база знаний ещё не заполнена.
+  - Персональные данные жильцов (имя, квартира, код) в Gemini не передаются.
+  - Поле ввода ограничено 500 символами, введена задержка 3 секунды между сообщениями для защиты от злоупотреблений.
+  - Настроена поддержка App Check в `MainActivity.kt` (`DebugAppCheckProviderFactory` для debug-сборки).
+  - Написано 6 новых тестов в `SystemInstructionBuilderTest.kt` и `AssistantChatViewModelTest.kt` (всего **38 тестов пройдены**: `./gradlew assembleDebug testDebugUnitTest`).
 
 ---
 
-## Настройка Firebase и структура коллекций
+## Настройка Firebase и база знаний Gemini
 
-### 1. Как создать документ конфигурации `config/app` в Firebase Console
-1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
-2. Создайте коллекцию **`config`**.
-3. Создайте документ с ID **`app`**.
-4. Добавьте поле:
-   - **`whatsappGroupUrl`** (string): ссылка-приглашение в группу WhatsApp (например, `https://chat.whatsapp.com/ABC123XYZ...`).
-
-### 2. Опубликовать правила Firestore
+### 1. Опубликовать правила Firestore
 1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ вкладка **Rules**.
-2. Скопируйте содержимое из файла `firestore.rules` в консоль.
-3. Нажмите кнопку **Publish**.
+2. Вставьте полное содержимое файла `firestore.rules` и нажмите **Publish**.
 
-### 3. Хранение фотографий без Cloud Storage
-Для соблюдения работы на бесплатном тарифе Spark фотографии сжимаются клиентской утилитой `PhotoCompressor.kt` (макс. 1024px, JPEG 40–70%, до 350 КБ) и сохраняются в отдельную коллекцию Firestore `ocorrenciasFotos/{id}` в виде строки Base64 (`NO_WRAP`). Документ фото подгружается точечно только на экране деталей заявки и только при `hasPhoto == true`.
+### 2. Как заполнить Базу Знаний в Firebase Console
+1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
+2. Создайте коллекцию **`knowledge`**.
+3. Добавляйте документы:
+   - **ID документа:** Автоматический.
+   - **Поля:**
+     - `title` (string): Заголовок документа (например, `Horário de Silêncio`).
+     - `text` (string): Текст правил и информации (например, `O horário de silêncio no prédio vigora diariamente das 23:00 às 07:00.`).
+     - `order` (number): Порядковый номер для сортировки (например, `1`, `2`, `3`).
 
----
+### 3. Выбор модели Gemini в `config/app`
+* В документе `config/app` вы можете добавить поле `assistantModel` (string), например `gemini-1.5-flash`, чтобы менять используемую модель без сборки приложения.
 
-## Что дальше
-- **Etapa 4:** ИИ-ассистент кондоминиума на базе Gemini AI.
+### 4. Регистрация Debug Token для App Check
+1. Запустите приложение в эмуляторе в отладочном режиме.
+2. В Logcat найдите строку от `DebugAppCheckProvider`:
+   `Enter this debug secret into the allow list in the Firebase Console for your project: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`
+3. Скопируйте токен.
+4. В Firebase Console откройте **App Check** ➔ **Apps** ➔ нажмите на ваше приложение ➔ **Manage debug tokens** ➔ вставьте токен.

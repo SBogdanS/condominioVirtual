@@ -35,6 +35,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /knowledge/{id} {
+      allow read: if isResident();
+      allow write: if false;
+    }
+
     match /residents/{code} {
       allow get: if request.auth != null;
       allow list, write: if false;
