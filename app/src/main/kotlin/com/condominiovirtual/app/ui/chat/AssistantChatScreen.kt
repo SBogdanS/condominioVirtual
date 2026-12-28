@@ -92,6 +92,7 @@ internal fun AssistantChatContent(
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.surface,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       ChatTopBar(onBackClick = onBackClick)
     },
