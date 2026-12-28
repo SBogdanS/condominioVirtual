@@ -33,11 +33,16 @@ class AssistantChatViewModelTest {
   }
 
   @Test
-  fun initialState_containsDefaultConversation() {
+  fun initialState_containsWelcomeGreeting() {
     val repository = FakeAssistantRepository()
-    val viewModel = AssistantChatViewModel(repository)
-    assertEquals(5, viewModel.uiState.value.messages.size)
-    assertEquals(MessageSender.ASSISTANT, viewModel.uiState.value.messages.first().sender)
+    val viewModel = AssistantChatViewModel(
+      assistantRepository = repository,
+      resident = com.condominiovirtual.app.data.ResidentProfile(name = "João", apartment = "2.º Esq."),
+    )
+    assertEquals(1, viewModel.uiState.value.messages.size)
+    val greeting = viewModel.uiState.value.messages.first()
+    assertEquals(MessageSender.ASSISTANT, greeting.sender)
+    assertTrue(greeting.text.contains("João"))
   }
 
   @Test
@@ -51,18 +56,18 @@ class AssistantChatViewModelTest {
 
     viewModel.onDraftChange("   ")
     viewModel.sendMessage()
-    assertEquals(5, viewModel.uiState.value.messages.size)
+    assertEquals(1, viewModel.uiState.value.messages.size)
 
     viewModel.onDraftChange("A que horas é o lixo?")
     viewModel.sendMessage()
 
-    assertEquals(6, viewModel.uiState.value.messages.size)
+    assertEquals(2, viewModel.uiState.value.messages.size)
     assertEquals(MessageSender.RESIDENT, viewModel.uiState.value.messages.last().sender)
     assertEquals("", viewModel.uiState.value.draftMessage)
 
     advanceUntilIdle()
 
-    assertEquals(7, viewModel.uiState.value.messages.size)
+    assertEquals(3, viewModel.uiState.value.messages.size)
     val reply = viewModel.uiState.value.messages.last()
     assertEquals(MessageSender.ASSISTANT, reply.sender)
     assertEquals("Os contentores devem ser colocados às 20h.", reply.text)

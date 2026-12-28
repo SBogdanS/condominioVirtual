@@ -68,12 +68,20 @@
     - `config/{id}`: правила разделены на `allow create` (т.к. при первом создании `resource` не существует) и `allow update` с `diff(resource.data).affectedKeys().hasOnly(['whatsappGroupUrl'])`, а также проверкой `https://chat.whatsapp.com/.+`.
     - `adminLog/{id}`: добавлена коллекция журнала только для администратора (`allow read, create: if isAdmin()`, без `update`/`delete`).
   - Реализован экран `AdminChatScreen.kt` и `AdminChatViewModel.kt`: обязательная карточка подтверждения (`Confirmar` / `Cancelar`) с полным текстом для `saveKnowledge` и `publishAviso`, отправка в Gemini только системной инструкции, истории (до 10 последних сообщений) и короткого статуса функции (`ok`, `cancelled`, `error`, `ambiguous`, `not_found`).
+- [x] **Обновления после Этапа 5 (кэш чатов, чтение базы агентом, прочтения/реакции в Avisos, редактирование/удаление Ocorrências):**
+  - **Локальное кэширование чатов (`ChatCacheStore.kt`):** файловое хранение истории для `AssistantChatViewModel` и `AdminChatViewModel` (отдельно по ключу пользователя, инициализация в `MainActivity.kt`), срок хранения 30 дней (`RETENTION_MS`) с автоматической очисткой устаревших сообщений.
+  - **Инструменты чтения для агента администратора (`AdminDatabaseReader.kt`, `AdminAgentRepository.kt`):** добавлены 6 автовыполняемых read-only функций без подтверждения (`listResidents` без кодов приглашения, `listKnowledge`, `listAvisos`, `listOcorrencias`, `getConfig`, `listAdminLog`, до `MAX_READ_TOOL_ROUNDS = 5` раундов за запрос).
+  - **Расширенный контекст помощника жильцов (`AssistantRepository.kt`, `SystemInstructionBuilder.kt`):** помощник теперь получает только read-only данные: документы `knowledge`, `whatsappGroupUrl`, недавние `avisos` и обезличенные публичные `ocorrencias` (без имён, квартир и кодов).
+  - **Avisos — прочтения и реакции (`AvisosRepository.kt`, `AvisosScreen.kt`, `AvisosViewModel.kt`, `HomeScreen.kt`):** отметка прочтения `readBy` по коду жильца (автор автоматически отмечается при публикации), счётчик непрочитанных объявлений и бейдж на карточке «Avisos» на `HomeScreen`, реакции эмодзи (`👍`, `❤️`, `👌`, `🙏`, `👀`).
+  - **Ocorrências — редактирование и удаление (`OcorrenciasRepository.kt`, `OcorrenciaDetailScreen.kt`, `OcorrenciaDetailViewModel.kt`):** жилец может редактировать свою заявку до статуса `resolvida` и удалять её (вместе с фото в `ocorrenciasFotos`) после решения (`status == 'resolvida'`); администратор может удалить решённую заявку спустя 7 дней (`resolvedAt`).
+  - **Правила Firestore (`firestore.rules`):** обновлены правила `avisos` (добавлен `allow update` для `readBy`/`reactions` только своего ключа жильца), `ocorrencias` и `ocorrenciasFotos` (добавлены `allow update` жильца и `allow delete` с проверкой статуса и 7-дневного срока).
+  - Пройдено **66 модульных тестов** (`:app:assembleDebug :app:testDebugUnitTest`).
 
 ---
 
 ## Настройка Firebase и база знаний Gemini
 
-### 1. Опубликовать правила Firestore (обязательно для Этапа 5)
+### 1. Опубликовать правила Firestore (обязательно при обновлении правил)
 1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ вкладка **Rules**.
 2. Вставьте полное содержимое файла `firestore.rules` и нажмите **Publish**.
 

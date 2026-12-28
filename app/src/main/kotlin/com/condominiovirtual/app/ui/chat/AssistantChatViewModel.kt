@@ -33,7 +33,7 @@ class AssistantChatViewModel(
   private val _uiState = MutableStateFlow(
     AssistantChatUiState(
       messages = chatCacheStore.loadAssistantMessages(cacheKey).ifEmpty {
-        CondominioRepository.initialChatMessages()
+        CondominioRepository.initialChatMessages(resident.name)
       },
     ),
   )
