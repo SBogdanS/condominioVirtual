@@ -22,6 +22,8 @@ object CondominioRepository {
   var ocorrenciasRepository: OcorrenciasRepository = FirestoreOcorrenciasRepository()
   var configRepository: ConfigRepository = FirestoreConfigRepository()
   var assistantRepository: AssistantRepository = FirebaseAssistantRepository()
+  var adminRepository: AdminRepository = FirestoreAdminRepository()
+  var adminAgentRepository: AdminAgentRepository = FirebaseAdminAgentRepository()
 
   val defaultResident = ResidentProfile(
     name = "Ana", // TEST_DATA: заменить настоящими данными

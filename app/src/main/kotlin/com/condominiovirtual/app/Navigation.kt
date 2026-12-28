@@ -21,6 +21,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.condominiovirtual.app.data.AuthRepository
 import com.condominiovirtual.app.data.AuthState
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.ui.admin.AdminChatScreen
 import com.condominiovirtual.app.ui.avisos.AvisosScreen
 import com.condominiovirtual.app.ui.chat.AssistantChatScreen
 import com.condominiovirtual.app.ui.home.HomeScreen
@@ -90,6 +91,9 @@ fun MainNavigation(
               onOpenOcorrencias = {
                 backStack.add(OcorrenciasRoute)
               },
+              onOpenAdmin = {
+                backStack.add(AdminRoute)
+              },
               onLogout = {
                 coroutineScope.launch {
                   authRepository.logout()
@@ -134,6 +138,14 @@ fun MainNavigation(
             OcorrenciaDetailScreen(
               ocorrenciaId = key.id,
               onBackClick = { backStack.removeLastOrNull() },
+            )
+          }
+
+          entry<AdminRoute> {
+            AdminChatScreen(
+              onBackClick = {
+                backStack.removeLastOrNull()
+              },
             )
           }
         },
@@ -173,6 +185,9 @@ fun MainNavigation(
               onOpenOcorrencias = {
                 backStack.add(OcorrenciasRoute)
               },
+              onOpenAdmin = {
+                backStack.add(AdminRoute)
+              },
               onLogout = {
                 coroutineScope.launch {
                   authRepository.logout()
@@ -221,6 +236,15 @@ fun MainNavigation(
               ocorrenciaId = key.id,
               resident = state.profile,
               onBackClick = { backStack.removeLastOrNull() },
+            )
+          }
+
+          entry<AdminRoute> {
+            AdminChatScreen(
+              resident = state.profile,
+              onBackClick = {
+                backStack.removeLastOrNull()
+              },
             )
           }
         },

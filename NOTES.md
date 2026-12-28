@@ -39,25 +39,51 @@
   - Все жильцы видят заявки дома (`allow read: if isResident();`), фильтры в памяти, бейдж «A minha» для своих заявок, предупреждение о дубликатах на экране подачи.
   - Сжатие фотографий (`PhotoCompressor.kt`) без платных сервисов (до 1024px, JPEG <350 КБ, Base64).
 - [x] **Etapa 4 (Виртуальный помощник на Gemini via Firebase AI Logic):**
-  - Использован официальный SDK `com.google.firebase:firebase-vertexai` (Gemini Developer API / free tier) без изменения Firebase BoM (`33.10.0`). Ключи API не хранятся в приложении.
-  - Название модели считывается из Firestore `config/app.assistantModel` (запасная модель в `AppConfig.DEFAULT_ASSISTANT_MODEL = "gemini-1.5-flash"`).
+  - Использован официальный SDK `com.google.firebase:firebase-ai` (Gemini Developer API / free tier). Ключи API не хранятся в приложении.
+  - Название модели считывается из Firestore `config/app.assistantModel` (актуальная модель по умолчанию `AppConfig.DEFAULT_ASSISTANT_MODEL = "gemini-4-hydrogen"`, запасная `FALLBACK_ASSISTANT_MODEL = "gemini-3.5-flash-lite"`, устаревшие версии 1.x/2.x игнорируются).
   - Создан репозиторий `AssistantRepository` (`FirebaseAssistantRepository` и `FakeAssistantRepository`).
   - Создан билдер системных инструкций `SystemInstructionBuilder.kt` на португальском (`pt-PT`), формирующий инструкции по документам из коллекции `knowledge` (сортировка по `order`, ограничение объёма до 30 000 символов).
   - При отсутствии документов в `knowledge` ассистент отвечает, что база знаний ещё не заполнена.
   - Персональные данные жильцов (имя, квартира, код) в Gemini не передаются.
   - Поле ввода ограничено 500 символами, введена задержка 3 секунды между сообщениями для защиты от злоупотреблений.
   - Настроена поддержка App Check в `MainActivity.kt` (`DebugAppCheckProviderFactory` для debug-сборки).
-  - Написано 6 новых тестов в `SystemInstructionBuilderTest.kt` и `AssistantChatViewModelTest.kt` (всего **38 тестов пройдены**: `./gradlew assembleDebug testDebugUnitTest`).
+- [x] **Etapa 5 (ИИ-агент администратора «Administração»):**
+  - Добавлен маршрут `AdminRoute` (`NavigationKeys.kt`, `Navigation.kt`) с сохранением `entryDecorators` и карточка «Administração» на `HomeScreen.kt` (отображается только при `resident.isAdmin`, на экране роль проверяется повторно).
+  - Создан генератор кодов приглашений `InvitationCodeGenerator.kt` (8 символов из алфавита `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, `SecureRandom`, проверка коллизий до 5 попыток) и репозиторий `AdminRepository.kt` (`createResident`, `findResidents`, `setResidentActive`, `saveKnowledge`, `setWhatsappUrl`, `writeLog`).
+  - Реализован `AdminAgentRepository.kt` с поддержкой Gemini Function Calling (`Tool.functionDeclarations`, `FunctionResponsePart`), фильтрацией устаревших моделей, `ThinkingLevel`, таймаутами и резервной моделью `gemini-3.5-flash-lite`.
+  - **Список функций агента:**
+    1. `addResident(name, apartment)` — создаёт жильца (`role = "resident"`, `active = true`, `name` до 80, `apartment` до 40), показывает код приглашения в диалоге с кнопкой «Copiar código», не передавая код в модель и в журнал.
+    2. `setResidentActive(name, apartment, active)` — локальный поиск в `residents`, защита от отключения `role == "admin"`, статус `ambiguous` / `not_found` модели и список совпадений администратору.
+    3. `saveKnowledge(title, text)` — создание или обновление по `title` (до 120 символов, `text` до 20 000 символов на `pt-PT`) с сохранением/инкрементом `order`.
+    4. `setWhatsappUrl(url)` — обновление `config/app.whatsappGroupUrl` (только `https://chat.whatsapp.com/...`).
+    5. `publishAviso(title, body)` — публикация в `avisos` через `AvisosRepository` (`authorName` из профиля администратора, `title` до 120, `body` до 2000 символов на `pt-PT`).
+  - **Структура журнала `adminLog/{id}`:**
+    - `action` (string): имя функции (`addResident`, `setResidentActive`, `saveKnowledge`, `setWhatsappUrl`, `publishAviso`).
+    - `summary` (string): краткое описание выполненного действия без кодов приглашения.
+    - `createdAt` (timestamp): серверная метка времени (`FieldValue.serverTimestamp()`).
+    - Доступ только для `isAdmin()` на чтение и создание (`update`/`delete` запрещены).
+  - **Изменения правил в `firestore.rules`:**
+    - `residents/{code}`: добавлены `allow list: if isAdmin()`, `allow create` с проверкой полей (`name`, `apartment`, `active == true`, `role == 'resident'`) и `allow update` только поля `active`.
+    - `knowledge/{id}`: добавлено `allow create, update: if isAdmin()` с валидацией `title`, `text` и `order`.
+    - `config/{id}`: правила разделены на `allow create` (т.к. при первом создании `resource` не существует) и `allow update` с `diff(resource.data).affectedKeys().hasOnly(['whatsappGroupUrl'])`, а также проверкой `https://chat.whatsapp.com/.+`.
+    - `adminLog/{id}`: добавлена коллекция журнала только для администратора (`allow read, create: if isAdmin()`, без `update`/`delete`).
+  - Реализован экран `AdminChatScreen.kt` и `AdminChatViewModel.kt`: обязательная карточка подтверждения (`Confirmar` / `Cancelar`) с полным текстом для `saveKnowledge` и `publishAviso`, отправка в Gemini только системной инструкции, истории (до 10 последних сообщений) и короткого статуса функции (`ok`, `cancelled`, `error`, `ambiguous`, `not_found`).
 
 ---
 
 ## Настройка Firebase и база знаний Gemini
 
-### 1. Опубликовать правила Firestore
+### 1. Опубликовать правила Firestore (обязательно для Этапа 5)
 1. Перейдите в **Firebase Console** ➔ **Firestore Database** ➔ вкладка **Rules**.
 2. Вставьте полное содержимое файла `firestore.rules` и нажмите **Publish**.
 
-### 2. Как заполнить Базу Знаний в Firebase Console
+### 2. Проверка Этапа 5 в эмуляторе
+1. **Вход администратором и добавление жильца:** войдите с кодом администратора (`role == "admin"`), откройте «Administração», попросите агента добавить жильца (на русском или португальском), нажмите **Confirmar**, скопируйте 8-символьный код из диалога и войдите этим кодом в приложении.
+2. **Отключение жильца:** войдите администратором и попросите агента отключить этого жильца, подтвердите. Проверьте, что вход по его коду больше не пускает в приложение (и при перезапуске сбрасывается на экран входа).
+3. **База знаний:** попросите агента сохранить правило в базу знаний (например, по-русски), проверьте перевод на `pt-PT` в карточке подтверждения, нажмите **Confirmar**, затем откройте «Assistente» и задайте вопрос по новому правилу.
+4. **Ссылка WhatsApp:** попросите агента изменить ссылку WhatsApp на новую `https://chat.whatsapp.com/...`, подтвердите и проверьте, что кнопка WhatsApp на главном экране открывает обновлённую ссылку.
+
+### 3. Как заполнить Базу Знаний в Firebase Console вручную
 1. Перейдите в **Firebase Console** ➔ **Firestore Database**.
 2. Создайте коллекцию **`knowledge`**.
 3. Добавляйте документы:
@@ -67,10 +93,10 @@
      - `text` (string): Текст правил и информации (например, `O horário de silêncio no prédio vigora diariamente das 23:00 às 07:00.`).
      - `order` (number): Порядковый номер для сортировки (например, `1`, `2`, `3`).
 
-### 3. Выбор модели Gemini в `config/app`
-* В документе `config/app` вы можете добавить поле `assistantModel` (string), например `gemini-1.5-flash`, чтобы менять используемую модель без сборки приложения.
+### 4. Выбор модели Gemini в `config/app`
+* В документе `config/app` вы можете добавить поле `assistantModel` (string), например `gemini-4-hydrogen`, чтобы менять используемую модель без сборки приложения.
 
-### 4. Регистрация Debug Token для App Check
+### 5. Регистрация Debug Token для App Check
 1. Запустите приложение в эмуляторе в отладочном режиме.
 2. В Logcat найдите строку от `DebugAppCheckProvider`:
    `Enter this debug secret into the allow list in the Firebase Console for your project: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`

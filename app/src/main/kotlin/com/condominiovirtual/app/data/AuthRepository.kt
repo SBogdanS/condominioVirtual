@@ -13,6 +13,7 @@ data class ResidentProfile(
   val apartment: String,
   val role: String = "resident",
   val code: String = "",
+  val active: Boolean = true,
 ) {
   val isAdmin: Boolean get() = role == "admin"
 }

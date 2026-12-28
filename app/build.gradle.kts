@@ -76,6 +76,7 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.firebase.appcheck.playintegrity)
   implementation(libs.kotlinx.coroutines.play.services)
+  implementation(libs.kotlinx.serialization.json)
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)

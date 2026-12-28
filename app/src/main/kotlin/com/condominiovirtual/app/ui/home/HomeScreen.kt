@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Forum
@@ -61,6 +62,7 @@ fun HomeScreen(
   onOpenOcorrencias: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenAdmin: () -> Unit = {},
   resident: ResidentProfile = CondominioRepository.defaultResident,
   configRepository: ConfigRepository = CondominioRepository.configRepository,
 ) {
@@ -75,6 +77,7 @@ fun HomeScreen(
     onOpenAssistant = onOpenAssistant,
     onOpenAvisos = onOpenAvisos,
     onOpenOcorrencias = onOpenOcorrencias,
+    onOpenAdmin = onOpenAdmin,
     onOpenWhatsApp = {
       if (!isCheckingWhatsApp) {
         isCheckingWhatsApp = true
@@ -149,6 +152,7 @@ internal fun HomeScreenContent(
   onOpenAssistant: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenOcorrencias: () -> Unit,
+  onOpenAdmin: () -> Unit,
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
@@ -273,6 +277,18 @@ internal fun HomeScreenContent(
           trailingIcon = Icons.Rounded.ChevronRight,
           onClick = onOpenOcorrencias,
         )
+
+        if (resident.isAdmin) {
+          HomeInteractiveCard(
+            title = "Administração",
+            subtitle = "Gestão do condomínio e dados do prédio",
+            leadingIcon = Icons.Filled.AdminPanelSettings,
+            leadingContainerColor = MaterialTheme.colorScheme.errorContainer,
+            leadingContentColor = MaterialTheme.colorScheme.onErrorContainer,
+            trailingIcon = Icons.Rounded.ChevronRight,
+            onClick = onOpenAdmin,
+          )
+        }
       }
     }
   }
@@ -355,6 +371,7 @@ private fun HomeScreenPreview() {
       onOpenAssistant = {},
       onOpenAvisos = {},
       onOpenOcorrencias = {},
+      onOpenAdmin = {},
       onOpenWhatsApp = {},
       onLogout = {},
     )

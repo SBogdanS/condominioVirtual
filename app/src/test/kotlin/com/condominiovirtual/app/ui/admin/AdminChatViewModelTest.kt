@@ -1,0 +1,281 @@
+package com.condominiovirtual.app.ui.admin
+
+import com.condominiovirtual.app.data.AvisosFeedState
+import com.condominiovirtual.app.data.FakeAdminAgentRepository
+import com.condominiovirtual.app.data.FakeAdminRepository
+import com.condominiovirtual.app.data.FakeAvisosRepository
+import com.condominiovirtual.app.data.MessageSender
+import com.condominiovirtual.app.data.ProposedAction
+import com.condominiovirtual.app.data.ResidentProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AdminChatViewModelTest {
+
+  private val testDispatcher = StandardTestDispatcher()
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(testDispatcher)
+  }
+
+  @After
+  fun tearDown() {
+    Dispatchers.resetMain()
+  }
+
+  @Test
+  fun nonAdmin_cannotSendMessageOrExecuteActions() = runTest {
+    val nonAdmin = ResidentProfile(name = "Maria", apartment = "1.º Dto", role = "resident")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository(
+      mockProposedAction = ProposedAction.AddResident("Teste", "1.º"),
+    )
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = nonAdmin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.onDraftChange("Adicionar morador Silva")
+    viewModel.sendMessage()
+    viewModel.confirmAction("msg-id", ProposedAction.AddResident("Teste", "1.º"))
+    viewModel.cancelAction("msg-id", "addResident")
+    advanceUntilIdle()
+
+    assertEquals(1, viewModel.uiState.value.messages.size)
+    assertEquals(0, adminRepo.logs.size)
+    assertEquals(0, agentRepo.recordedFunctionResults.size)
+  }
+
+  @Test
+  fun sendMessage_passesPreviousHistoryWithoutDuplicatingPrompt() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "1.º Dto", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository(mockReply = "Ação preparada.")
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.onDraftChange("Adicionar João ao 2.º Esq")
+    viewModel.sendMessage()
+    advanceUntilIdle()
+
+    assertEquals(1, agentRepo.recordedHistories.size)
+    assertEquals(1, agentRepo.recordedHistories.first().size)
+    assertEquals("Adicionar João ao 2.º Esq", agentRepo.recordedPrompts.first())
+    assertEquals(3, viewModel.uiState.value.messages.size)
+    assertEquals(MessageSender.RESIDENT, viewModel.uiState.value.messages[1].sender)
+    assertEquals(MessageSender.ASSISTANT, viewModel.uiState.value.messages[2].sender)
+  }
+
+  @Test
+  fun sendMessage_whenAgentFailsOrReturnsUnknownFunction_showsErrorMessage() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "1.º Dto", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository(shouldFail = true)
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.onDraftChange("Apagar tudo")
+    viewModel.sendMessage()
+    advanceUntilIdle()
+
+    val lastMsg = viewModel.uiState.value.messages.last()
+    assertEquals("Não foi possível preparar essa ação. Tente reformular.", lastMsg.text)
+    assertNull(lastMsg.proposedAction)
+  }
+
+  @Test
+  fun confirmAction_addResident_createsResidentAndShowsCode() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "1.º Dto", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository()
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    val action = ProposedAction.AddResident(name = "Maria Silva", apartment = "2.º Esq.")
+    viewModel.confirmAction("msg-id", action)
+    advanceUntilIdle()
+
+    assertNotNull(viewModel.uiState.value.newCreatedCode)
+    assertTrue(viewModel.uiState.value.newCreatedCode!!.startsWith("FAKE"))
+    assertEquals(1, adminRepo.logs.size)
+    assertEquals("addResident", adminRepo.logs.first().first)
+    assertEquals("addResident" to "ok", agentRepo.recordedFunctionResults.last())
+  }
+
+  @Test
+  fun confirmAction_setResidentActive_updatesActiveAndHandlesNotFoundAndAmbiguous() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin", code = "ADMIN1")
+    val resident1 = ResidentProfile(name = "João Silva", apartment = "3.º Direito", code = "CODE1", active = true)
+    val resident2 = ResidentProfile(name = "João Santos", apartment = "3.º Direito", code = "CODE2", active = true)
+    val adminRepo = FakeAdminRepository(initialResidents = listOf(resident1, resident2))
+    val agentRepo = FakeAdminAgentRepository()
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    // Ambiguous: shows list of matching candidates in UI, sends only "ambiguous" to model
+    viewModel.confirmAction("m1", ProposedAction.SetResidentActive("João", "3º Direito", active = false))
+    advanceUntilIdle()
+    val ambiguousText = viewModel.uiState.value.ambiguousNotice
+    assertNotNull(ambiguousText)
+    assertTrue(ambiguousText!!.contains("João Silva"))
+    assertTrue(ambiguousText.contains("João Santos"))
+    assertEquals("setResidentActive" to "ambiguous", agentRepo.recordedFunctionResults.last())
+    viewModel.dismissAmbiguousNotice()
+
+    // Unique match (also tests 3º vs 3.º normalization)
+    viewModel.confirmAction("m2", ProposedAction.SetResidentActive("João Silva", "3º Direito", active = false))
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.ambiguousNotice)
+    assertFalse(adminRepo.residents.first { it.code == "CODE1" }.active)
+    assertEquals("setResidentActive" to "ok", agentRepo.recordedFunctionResults.last())
+
+    // Not found
+    viewModel.confirmAction("m3", ProposedAction.SetResidentActive("Desconhecido", "9.º", active = true))
+    advanceUntilIdle()
+    assertEquals("Morador não encontrado.", viewModel.uiState.value.ambiguousNotice)
+    assertEquals("setResidentActive" to "not_found", agentRepo.recordedFunctionResults.last())
+  }
+
+  @Test
+  fun confirmAction_saveKnowledgeAndWhatsapp_updateRepositories() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository()
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.confirmAction("k1", ProposedAction.SaveKnowledge("Silêncio", "Das 23h às 7h."))
+    advanceUntilIdle()
+    assertEquals("Das 23h às 7h.", adminRepo.knowledgeBase["Silêncio"])
+    assertEquals("saveKnowledge" to "ok", agentRepo.recordedFunctionResults.last())
+
+    viewModel.confirmAction("w1", ProposedAction.SetWhatsappUrl("https://chat.whatsapp.com/XYZ987"))
+    advanceUntilIdle()
+    assertEquals("https://chat.whatsapp.com/XYZ987", adminRepo.whatsappUrl)
+    assertEquals("setWhatsappUrl" to "ok", agentRepo.recordedFunctionResults.last())
+  }
+
+  @Test
+  fun confirmAction_publishAvisoAndFailure_updatesStateCorrectly() = runTest {
+    val admin = ResidentProfile(name = "Carlos", apartment = "R/C", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository(
+      mockProposedAction = ProposedAction.PublishAviso("Elevador", "Manutenção amanhã."),
+    )
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.onDraftChange("Publica aviso do elevador")
+    viewModel.sendMessage()
+    advanceUntilIdle()
+
+    val proposedMsg = viewModel.uiState.value.messages.last()
+    val action = proposedMsg.proposedAction!!
+
+    // Failure case
+    avisosRepo.shouldFailPublish = true
+    viewModel.confirmAction(proposedMsg.id, action)
+    advanceUntilIdle()
+    val failedMsg = viewModel.uiState.value.messages.first { it.id == proposedMsg.id }
+    assertEquals("Erro", failedMsg.actionResultText)
+    assertEquals("publishAviso" to "error", agentRepo.recordedFunctionResults.last())
+
+    // Success case on another message
+    avisosRepo.shouldFailPublish = false
+    viewModel.confirmAction("other-msg", action)
+    advanceUntilIdle()
+    val feed = avisosRepo.getAvisosFeed().first() as AvisosFeedState.Success
+    assertEquals(1, feed.avisos.size)
+    assertEquals("Carlos", feed.avisos.first().authorName)
+    assertEquals("publishAviso", adminRepo.logs.last().first)
+    assertEquals("publishAviso" to "ok", agentRepo.recordedFunctionResults.last())
+  }
+
+  @Test
+  fun cancelAction_sendsCancelledStatusToAgent() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "1.º Dto", role = "admin")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository()
+    val avisosRepo = FakeAvisosRepository()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+    )
+
+    viewModel.cancelAction("msg-id", "addResident")
+    advanceUntilIdle()
+
+    val lastMsg = viewModel.uiState.value.messages.last()
+    assertTrue(lastMsg.text.contains("cancelada"))
+    assertEquals(0, adminRepo.logs.size)
+    assertEquals("addResident" to "cancelled", agentRepo.recordedFunctionResults.last())
+  }
+
+  @Test
+  fun draftMessage_capsAt1000Chars() {
+    val admin = ResidentProfile(name = "Admin", apartment = "1.º Dto", role = "admin")
+    val viewModel = AdminChatViewModel(adminProfile = admin)
+
+    viewModel.onDraftChange("A".repeat(1200))
+    assertEquals(1000, viewModel.uiState.value.draftMessage.length)
+  }
+}
