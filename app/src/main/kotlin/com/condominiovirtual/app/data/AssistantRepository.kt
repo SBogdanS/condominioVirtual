@@ -69,10 +69,15 @@ class FirebaseAssistantRepository : AssistantRepository {
       )
 
       val recentHistory = history.takeLast(10)
-      val historyContent = recentHistory.map { msg ->
+      var historyContent = recentHistory.map { msg ->
         content(role = if (msg.sender == MessageSender.RESIDENT) "user" else "model") {
           text(msg.text)
         }
+      }
+
+      // Gemini requires chat history to start with a "user" message
+      while (historyContent.isNotEmpty() && historyContent.first().role == "model") {
+        historyContent = historyContent.drop(1)
       }
 
       val chat = generativeModel.startChat(history = historyContent)
@@ -93,7 +98,7 @@ class FirebaseAssistantRepository : AssistantRepository {
         msg.contains("429") || msg.contains("quota") || msg.contains("resource_exhausted") || msg.contains("rate") ->
           "O assistente está ocupado. Tente mais tarde."
         else ->
-          "Não foiível obter resposta. Tente novamente."
+          "Não foi possível obter resposta. Tente novamente."
       }
       Result.failure(Exception(errorText))
     }
