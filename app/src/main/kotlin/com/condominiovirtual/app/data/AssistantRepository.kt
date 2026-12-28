@@ -15,6 +15,7 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,31 +108,89 @@ class FirebaseAssistantRepository : AssistantRepository {
   }
 
   override suspend fun loadKnowledgeBaseAndModelName(): String {
-    return try {
+    var whatsappUrl = ""
+    val modelName = try {
       val configDoc = firestore.collection("config").document("app").get().await()
-      val modelName = resolveModelName(configDoc.getString("assistantModel"))
-      cachedModelName = modelName
+      whatsappUrl = configDoc.getString("whatsappGroupUrl") ?: ""
+      resolveModelName(configDoc.getString("assistantModel"))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to load config/app", e)
+      DEFAULT_ASSISTANT_MODEL
+    }
+    cachedModelName = modelName
 
+    val docs = try {
       val snapshot = firestore.collection("knowledge").get().await()
-      val docs = snapshot.documents.mapNotNull { doc ->
+      snapshot.documents.mapNotNull { doc ->
         val title = doc.getString("title") ?: ""
         val text = doc.getString("text") ?: ""
         val order = doc.getLong("order") ?: 0L
         if (title.isBlank() && text.isBlank()) null
         else KnowledgeDocument(id = doc.id, title = title, text = text, order = order)
       }.sortedBy { it.order }
-
-      val instruction = SystemInstructionBuilder.buildSystemInstruction(docs)
-      cachedSystemInstruction = instruction
-      modelName
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       Log.e(TAG, "Failed to load knowledge base", e)
-      cachedModelName = DEFAULT_ASSISTANT_MODEL
-      cachedSystemInstruction = SystemInstructionBuilder.buildSystemInstruction(emptyList())
-      DEFAULT_ASSISTANT_MODEL
+      emptyList()
     }
+
+    val avisos = try {
+      val snapshot = firestore.collection("avisos")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(20)
+        .get()
+        .await()
+      snapshot.documents.map { doc ->
+        Aviso(
+          id = doc.id,
+          title = doc.getString("title") ?: "",
+          body = doc.getString("body") ?: "",
+          authorName = doc.getString("authorName") ?: "",
+          createdAt = doc.getTimestamp("createdAt")?.toDate(),
+        )
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to load avisos for resident assistant", e)
+      emptyList()
+    }
+
+    val ocorrencias = try {
+      val snapshot = firestore.collection("ocorrencias")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(30)
+        .get()
+        .await()
+      snapshot.documents.map { doc ->
+        Ocorrencia(
+          id = doc.id,
+          category = doc.getString("category") ?: "",
+          location = doc.getString("location") ?: "",
+          description = doc.getString("description") ?: "",
+          urgent = doc.getBoolean("urgent") ?: false,
+          status = doc.getString("status") ?: "recebida",
+          adminNote = doc.getString("adminNote") ?: "",
+          createdAt = doc.getTimestamp("createdAt")?.toDate(),
+        )
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to load ocorrencias for resident assistant", e)
+      emptyList()
+    }
+
+    cachedSystemInstruction = SystemInstructionBuilder.buildSystemInstruction(
+      documents = docs,
+      avisos = avisos,
+      ocorrencias = ocorrencias,
+      whatsappGroupUrl = whatsappUrl,
+    )
+    return modelName
   }
 
   override suspend fun generateAssistantResponse(

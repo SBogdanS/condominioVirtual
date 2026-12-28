@@ -1,7 +1,11 @@
 package com.condominiovirtual.app.ui.chat
 
+import com.condominiovirtual.app.data.Aviso
 import com.condominiovirtual.app.data.KnowledgeDocument
+import com.condominiovirtual.app.data.Ocorrencia
 import com.condominiovirtual.app.data.SystemInstructionBuilder
+import java.util.Date
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,5 +45,38 @@ class SystemInstructionBuilderTest {
     val instruction = SystemInstructionBuilder.buildSystemInstruction(listOf(d1, d2))
 
     assertTrue(instruction.length <= 31500)
+  }
+
+  @Test
+  fun buildSystemInstruction_includesPublicInfoWithoutPersonalData() {
+    val instruction = SystemInstructionBuilder.buildSystemInstruction(
+      documents = listOf(KnowledgeDocument(id = "1", title = "Regras", text = "Silêncio às 23h", order = 1)),
+      avisos = listOf(Aviso(id = "a1", title = "Corte de Água", body = "Amanhã às 9h.", createdAt = Date())),
+      ocorrencias = listOf(
+        Ocorrencia(
+          id = "o1",
+          category = "elevador",
+          location = "entrada",
+          description = "Porta não fecha bem",
+          urgent = true,
+          status = "em_curso",
+          residentCode = "PRIVCODE",
+          residentName = "Ana Secreta",
+          apartment = "4.º Esq.",
+          adminNote = "Técnico agendado",
+          createdAt = Date(),
+        ),
+      ),
+      whatsappGroupUrl = "https://chat.whatsapp.com/GROUP123",
+    )
+
+    assertTrue(instruction.contains("APENAS DE LEITURA"))
+    assertTrue(instruction.contains("https://chat.whatsapp.com/GROUP123"))
+    assertTrue(instruction.contains("Corte de Água"))
+    assertTrue(instruction.contains("Porta não fecha bem"))
+    assertTrue(instruction.contains("Técnico agendado"))
+    assertFalse(instruction.contains("PRIVCODE"))
+    assertFalse(instruction.contains("Ana Secreta"))
+    assertFalse(instruction.contains("4.º Esq."))
   }
 }

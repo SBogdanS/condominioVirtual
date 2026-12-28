@@ -2,9 +2,11 @@ package com.condominiovirtual.app.ui.avisos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.condominiovirtual.app.data.Aviso
 import com.condominiovirtual.app.data.AvisosFeedState
 import com.condominiovirtual.app.data.AvisosRepository
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.ResidentProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +20,15 @@ data class AvisosUiState(
   val showPublishDialog: Boolean = false,
   val draftTitle: String = "",
   val draftBody: String = "",
-)
+  val selectedAvisoIdForReaders: String? = null,
+) {
+  val selectedAvisoForReaders: Aviso?
+    get() {
+      val id = selectedAvisoIdForReaders ?: return null
+      val feed = feedState as? AvisosFeedState.Success ?: return null
+      return feed.avisos.find { it.id == id }
+    }
+}
 
 class AvisosViewModel(
   private val avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
@@ -68,7 +78,59 @@ class AvisosViewModel(
     }
   }
 
-  fun publishAviso(authorName: String, onSuccess: () -> Unit = {}) {
+  fun onAvisoClick(aviso: Aviso, resident: ResidentProfile) {
+    if (!aviso.isReadBy(resident.code)) {
+      markAvisoAsRead(aviso.id, resident)
+    }
+    if (resident.isAdmin) {
+      _uiState.update { it.copy(selectedAvisoIdForReaders = aviso.id) }
+    }
+  }
+
+  fun onDismissReadersDialog() {
+    _uiState.update { it.copy(selectedAvisoIdForReaders = null) }
+  }
+
+  fun markAvisoAsRead(avisoId: String, resident: ResidentProfile) {
+    if (resident.code.isBlank()) return
+    viewModelScope.launch {
+      avisosRepository.markAvisoAsRead(avisoId, resident)
+    }
+  }
+
+  fun markAllAsRead(resident: ResidentProfile) {
+    if (resident.code.isBlank()) return
+    val feed = _uiState.value.feedState as? AvisosFeedState.Success ?: return
+    val unread = feed.avisos.filter { !it.isReadBy(resident.code) }
+    if (unread.isEmpty()) return
+    viewModelScope.launch {
+      unread.forEach { aviso ->
+        avisosRepository.markAvisoAsRead(aviso.id, resident)
+      }
+    }
+  }
+
+  fun toggleReaction(aviso: Aviso, resident: ResidentProfile, emoji: String) {
+    if (resident.code.isBlank()) return
+    viewModelScope.launch {
+      if (!aviso.isReadBy(resident.code)) {
+        avisosRepository.markAvisoAsRead(aviso.id, resident)
+      }
+      avisosRepository.toggleReaction(
+        avisoId = aviso.id,
+        residentCode = resident.code,
+        emoji = emoji,
+        currentEmoji = aviso.myReaction(resident.code),
+      )
+    }
+  }
+
+  fun publishAviso(
+    authorName: String,
+    authorCode: String = "",
+    authorApartment: String = "",
+    onSuccess: () -> Unit = {},
+  ) {
     val title = _uiState.value.draftTitle.trim()
     val body = _uiState.value.draftBody.trim()
 
@@ -77,7 +139,13 @@ class AvisosViewModel(
     _uiState.update { it.copy(isPublishing = true, publishError = null) }
 
     viewModelScope.launch {
-      val result = avisosRepository.publishAviso(title, body, authorName)
+      val result = avisosRepository.publishAviso(
+        title = title,
+        body = body,
+        authorName = authorName,
+        authorCode = authorCode,
+        authorApartment = authorApartment,
+      )
       result.fold(
         onSuccess = {
           _uiState.update {

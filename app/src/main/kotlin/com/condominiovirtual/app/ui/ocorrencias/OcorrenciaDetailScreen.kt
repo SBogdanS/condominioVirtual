@@ -27,12 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Elevator
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,11 +44,14 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +96,16 @@ fun OcorrenciaDetailScreen(
     onStatusSelect = viewModel::onStatusSelect,
     onAdminNoteChange = viewModel::onAdminNoteChange,
     onSaveClick = viewModel::updateStatus,
+    onOpenEditDialog = viewModel::onOpenEditDialog,
+    onDismissEditDialog = viewModel::onDismissEditDialog,
+    onEditCategorySelect = viewModel::onEditCategorySelect,
+    onEditLocationSelect = viewModel::onEditLocationSelect,
+    onEditDescriptionChange = viewModel::onEditDescriptionChange,
+    onEditUrgentToggle = viewModel::onEditUrgentToggle,
+    onSaveResidentEdit = { viewModel.saveResidentEdit(resident) },
+    onOpenDeleteDialog = viewModel::onOpenDeleteDialog,
+    onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
+    onConfirmDelete = { viewModel.deleteOcorrencia(resident, onDeleted = onBackClick) },
     modifier = modifier,
   )
 }
@@ -103,6 +119,16 @@ internal fun OcorrenciaDetailContent(
   onStatusSelect: (String) -> Unit,
   onAdminNoteChange: (String) -> Unit,
   onSaveClick: () -> Unit,
+  onOpenEditDialog: () -> Unit = {},
+  onDismissEditDialog: () -> Unit = {},
+  onEditCategorySelect: (String) -> Unit = {},
+  onEditLocationSelect: (String) -> Unit = {},
+  onEditDescriptionChange: (String) -> Unit = {},
+  onEditUrgentToggle: (Boolean) -> Unit = {},
+  onSaveResidentEdit: () -> Unit = {},
+  onOpenDeleteDialog: () -> Unit = {},
+  onDismissDeleteDialog: () -> Unit = {},
+  onConfirmDelete: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
@@ -335,6 +361,71 @@ internal fun OcorrenciaDetailContent(
             }
           }
 
+          // Resident owner actions (edit when unresolved, delete when resolved)
+          val canOwnerEdit = item.canResidentEdit(resident)
+          val canOwnerDelete = item.canResidentDelete(resident)
+          if (canOwnerEdit || canOwnerDelete) {
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLowest,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Text(
+                  text = "A minha ocorrência",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (canOwnerEdit) {
+                  Button(
+                    onClick = onOpenEditDialog,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("edit_ocorrencia_button"),
+                    shape = CircleShape,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Edit,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Box(modifier = Modifier.size(8.dp))
+                    Text("Editar ocorrência", style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+                if (canOwnerDelete) {
+                  OutlinedButton(
+                    onClick = onOpenDeleteDialog,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("resident_delete_ocorrencia_button"),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Delete,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Box(modifier = Modifier.size(8.dp))
+                    Text("Eliminar ocorrência", style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+              }
+            }
+          }
+
           // Admin Note for residents
           if (!resident.isAdmin && item.adminNote.isNotBlank()) {
             Surface(
@@ -427,7 +518,7 @@ internal fun OcorrenciaDetailContent(
                     modifier = Modifier
                       .fillMaxWidth()
                       .heightIn(min = 100.dp),
-                    placeholder = { Text("Escreva uma observação para o жилец...") },
+                    placeholder = { Text("Escreva uma observação para o morador...") },
                     minLines = 3,
                     maxLines = 6,
                     shape = RoundedCornerShape(12.dp),
@@ -468,13 +559,293 @@ internal fun OcorrenciaDetailContent(
                     Text("Guardar alterações", style = MaterialTheme.typography.labelLarge)
                   }
                 }
+
+                if (item.status == "resolvida" && !item.canResidentDelete(resident)) {
+                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  val canAdminDeleteNow = item.canAdminDelete(resident)
+                  if (canAdminDeleteNow) {
+                    OutlinedButton(
+                      onClick = onOpenDeleteDialog,
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_delete_ocorrencia_button"),
+                      shape = CircleShape,
+                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                      colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                      ),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Box(modifier = Modifier.size(8.dp))
+                      Text("Eliminar ocorrência resolvida", style = MaterialTheme.typography.labelLarge)
+                    }
+                  } else {
+                    val daysLeft = item.daysUntilAdminCanDelete()
+                    val waitText = when {
+                      daysLeft == 1 -> "Resolvida há menos de 7 dias. A administração poderá eliminar em 1 dia se o morador não o fizer."
+                      daysLeft > 1 -> "Resolvida há menos de 7 dias. A administração poderá eliminar em $daysLeft dias se o morador não o fizer."
+                      else -> "Esta ocorrência só pode ser eliminada pela administração 7 dias após ser resolvida."
+                    }
+                    Text(
+                      text = waitText,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
               }
             }
           }
         }
       }
     }
+
+    if (uiState.showEditDialog && item != null) {
+      EditOcorrenciaDialog(
+        uiState = uiState,
+        onDismiss = onDismissEditDialog,
+        onCategorySelect = onEditCategorySelect,
+        onLocationSelect = onEditLocationSelect,
+        onDescriptionChange = onEditDescriptionChange,
+        onUrgentToggle = onEditUrgentToggle,
+        onSaveClick = onSaveResidentEdit,
+      )
+    }
+
+    if (uiState.showDeleteConfirmDialog && item != null) {
+      DeleteOcorrenciaConfirmDialog(
+        isDeleting = uiState.isDeleting,
+        error = uiState.deleteError,
+        onDismiss = onDismissDeleteDialog,
+        onConfirm = onConfirmDelete,
+      )
+    }
   }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditOcorrenciaDialog(
+  uiState: OcorrenciaDetailUiState,
+  onDismiss: () -> Unit,
+  onCategorySelect: (String) -> Unit,
+  onLocationSelect: (String) -> Unit,
+  onDescriptionChange: (String) -> Unit,
+  onUrgentToggle: (Boolean) -> Unit,
+  onSaveClick: () -> Unit,
+) {
+  val categories = listOf(
+    "elevador" to "Elevador",
+    "iluminacao" to "Iluminação",
+    "limpeza" to "Limpeza",
+    "garagem" to "Garagem e portão",
+    "agua" to "Água e fugas",
+    "ruido" to "Ruído",
+    "outro" to "Outro",
+  )
+  val locations = listOf(
+    "entrada" to "Entrada",
+    "escadas" to "Escadas",
+    "garagem" to "Garagem",
+    "andar" to "Andar / corredor",
+    "exterior" to "Exterior",
+    "outro" to "Outro",
+  )
+
+  AlertDialog(
+    onDismissRequest = { if (!uiState.isSavingResidentEdit) onDismiss() },
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    title = {
+      Text(
+        text = "Editar ocorrência",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(
+          text = "Categoria",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          categories.forEach { (key, label) ->
+            FilterChip(
+              selected = uiState.editCategoryDraft == key,
+              onClick = { onCategorySelect(key) },
+              label = { Text(label) },
+              shape = CircleShape,
+            )
+          }
+        }
+
+        Text(
+          text = "Local",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          locations.forEach { (key, label) ->
+            FilterChip(
+              selected = uiState.editLocationDraft == key,
+              onClick = { onLocationSelect(key) },
+              label = { Text(label) },
+              shape = CircleShape,
+            )
+          }
+        }
+
+        Text(
+          text = "Descrição",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        OutlinedTextField(
+          value = uiState.editDescriptionDraft,
+          onValueChange = onDescriptionChange,
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 100.dp)
+            .testTag("edit_ocorrencia_description_input"),
+          placeholder = { Text("Descreva o problema...") },
+          minLines = 3,
+          maxLines = 6,
+          shape = RoundedCornerShape(12.dp),
+        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Marcar como urgente",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Switch(
+            checked = uiState.editUrgentDraft,
+            onCheckedChange = onUrgentToggle,
+          )
+        }
+
+        if (uiState.residentEditError != null) {
+          Text(
+            text = uiState.residentEditError,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onSaveClick,
+        enabled = !uiState.isSavingResidentEdit,
+        modifier = Modifier.testTag("save_edit_ocorrencia_button"),
+      ) {
+        if (uiState.isSavingResidentEdit) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Text("Guardar")
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        enabled = !uiState.isSavingResidentEdit,
+      ) {
+        Text("Cancelar")
+      }
+    },
+  )
+}
+
+@Composable
+private fun DeleteOcorrenciaConfirmDialog(
+  isDeleting: Boolean,
+  error: String?,
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = { if (!isDeleting) onDismiss() },
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    title = {
+      Text(
+        text = "Eliminar ocorrência",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Tem a certeza que pretende eliminar esta ocorrência definitivamente?",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (error != null) {
+          Text(
+            text = error,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        enabled = !isDeleting,
+        modifier = Modifier.testTag("confirm_delete_ocorrencia_button"),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = MaterialTheme.colorScheme.error,
+          contentColor = MaterialTheme.colorScheme.onError,
+        ),
+      ) {
+        if (isDeleting) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onError,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Text("Eliminar")
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        enabled = !isDeleting,
+      ) {
+        Text("Cancelar")
+      }
+    },
+  )
 }
 
 @Composable

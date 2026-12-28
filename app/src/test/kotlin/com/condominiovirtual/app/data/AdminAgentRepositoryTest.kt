@@ -1,9 +1,15 @@
 package com.condominiovirtual.app.data
 
 import com.condominiovirtual.app.DEFAULT_ASSISTANT_MODEL
+import java.util.Date
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +21,12 @@ class AdminAgentRepositoryTest {
     val instruction = AdminSystemInstructionBuilder.buildAdminSystemInstruction()
 
     assertTrue(instruction.contains("administrador do condomínio"))
+    assertTrue(instruction.contains("listResidents"))
+    assertTrue(instruction.contains("listKnowledge"))
+    assertTrue(instruction.contains("listAvisos"))
+    assertTrue(instruction.contains("listOcorrencias"))
+    assertTrue(instruction.contains("getConfig"))
+    assertTrue(instruction.contains("listAdminLog"))
     assertTrue(instruction.contains("addResident"))
     assertTrue(instruction.contains("setResidentActive"))
     assertTrue(instruction.contains("saveKnowledge"))
@@ -22,6 +34,81 @@ class AdminAgentRepositoryTest {
     assertTrue(instruction.contains("publishAviso"))
     assertTrue(instruction.contains("ok"))
     assertTrue(instruction.contains("português europeu"))
+  }
+
+  @Test
+  fun executeReadOnlyTool_returnsDataWithoutInvitationCodesAndHandlesErrors() = runTest {
+    val fakeReader = FakeAdminDatabaseReader(
+      residents = listOf(
+        ResidentProfile("Maria Silva", "2.º Esq.", role = "resident", code = "SECRET1", active = true),
+        ResidentProfile("João Costa", "3.º Dto.", role = "resident", code = "SECRET2", active = false),
+      ),
+      knowledge = listOf(
+        KnowledgeDocument(id = "k1", title = "Horário do Lixo", text = "Das 20h às 22h.", order = 1),
+      ),
+      avisos = listOf(
+        Aviso(id = "a1", title = "Elevador", body = "Manutenção amanhã.", authorName = "Admin", createdAt = Date()),
+      ),
+      ocorrencias = listOf(
+        Ocorrencia(
+          id = "o1",
+          category = "agua",
+          location = "garagem",
+          description = "Fuga perto do lugar 4",
+          urgent = true,
+          status = "em_curso",
+          residentCode = "SECRET1",
+          residentName = "Maria Silva",
+          apartment = "2.º Esq.",
+          adminNote = "Canalizador contactado.",
+          createdAt = Date(),
+        ),
+      ),
+      config = AdminConfigSnapshot(
+        whatsappGroupUrl = "https://chat.whatsapp.com/ABC123",
+        assistantModel = "gemini-4-hydrogen",
+      ),
+      adminLog = listOf(
+        AdminLogEntry(id = "l1", action = "addResident", summary = "Criado morador Maria", createdAt = Date()),
+      ),
+    )
+
+    val repo = FirebaseAdminAgentRepository(databaseReader = fakeReader)
+
+    val residentsJson = repo.executeReadOnlyTool("listResidents", mapOf("query" to JsonPrimitive("Maria")))
+    assertEquals("ok", residentsJson["status"]?.jsonPrimitive?.content)
+    assertEquals("1", residentsJson["count"]?.jsonPrimitive?.content)
+    assertFalse(residentsJson.toString().contains("SECRET1"))
+    assertTrue(residentsJson["residents"]!!.jsonArray.first().jsonObject["name"]!!.jsonPrimitive.content == "Maria Silva")
+
+    val knowledgeJson = repo.executeReadOnlyTool("listKnowledge", emptyMap())
+    assertEquals("ok", knowledgeJson["status"]?.jsonPrimitive?.content)
+    assertTrue(knowledgeJson.toString().contains("Horário do Lixo"))
+
+    val avisosJson = repo.executeReadOnlyTool("listAvisos", emptyMap())
+    assertEquals("ok", avisosJson["status"]?.jsonPrimitive?.content)
+    assertTrue(avisosJson.toString().contains("Elevador"))
+
+    val occJson = repo.executeReadOnlyTool("listOcorrencias", emptyMap())
+    assertEquals("ok", occJson["status"]?.jsonPrimitive?.content)
+    assertTrue(occJson.toString().contains("Fuga perto do lugar 4"))
+    assertFalse(occJson.toString().contains("SECRET1"))
+
+    val configJson = repo.executeReadOnlyTool("getConfig", emptyMap())
+    assertEquals("ok", configJson["status"]?.jsonPrimitive?.content)
+    assertTrue(configJson.toString().contains("https://chat.whatsapp.com/ABC123"))
+
+    val logJson = repo.executeReadOnlyTool("listAdminLog", emptyMap())
+    assertEquals("ok", logJson["status"]?.jsonPrimitive?.content)
+    assertTrue(logJson.toString().contains("addResident"))
+
+    val unknownJson = repo.executeReadOnlyTool("unknownRead", emptyMap())
+    assertEquals("error", unknownJson["status"]?.jsonPrimitive?.content)
+
+    fakeReader.shouldFail = true
+    val failJson = repo.executeReadOnlyTool("listResidents", emptyMap())
+    assertEquals("error", failJson["status"]?.jsonPrimitive?.content)
+    assertTrue(failJson.toString().contains("PERMISSION_DENIED"))
   }
 
   @Test

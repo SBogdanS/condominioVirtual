@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.Ocorrencia
 import com.condominiovirtual.app.data.OcorrenciasRepository
+import com.condominiovirtual.app.data.ResidentProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,16 @@ data class OcorrenciaDetailUiState(
   val selectedStatusDraft: String = "recebida",
   val isUpdatingStatus: Boolean = false,
   val updateError: String? = null,
+  val showEditDialog: Boolean = false,
+  val editCategoryDraft: String = "outro",
+  val editLocationDraft: String = "outro",
+  val editDescriptionDraft: String = "",
+  val editUrgentDraft: Boolean = false,
+  val isSavingResidentEdit: Boolean = false,
+  val residentEditError: String? = null,
+  val showDeleteConfirmDialog: Boolean = false,
+  val isDeleting: Boolean = false,
+  val deleteError: String? = null,
 )
 
 class OcorrenciaDetailViewModel(
@@ -111,6 +122,118 @@ class OcorrenciaDetailViewModel(
             it.copy(
               isUpdatingStatus = false,
               updateError = "Não foi possível atualizar a ocorrência.",
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun onOpenEditDialog() {
+    val item = _uiState.value.ocorrencia ?: return
+    _uiState.update {
+      it.copy(
+        showEditDialog = true,
+        editCategoryDraft = item.category.ifBlank { "outro" },
+        editLocationDraft = item.location.ifBlank { "outro" },
+        editDescriptionDraft = item.description,
+        editUrgentDraft = item.urgent,
+        residentEditError = null,
+      )
+    }
+  }
+
+  fun onDismissEditDialog() {
+    if (_uiState.value.isSavingResidentEdit) return
+    _uiState.update { it.copy(showEditDialog = false, residentEditError = null) }
+  }
+
+  fun onEditCategorySelect(category: String) {
+    _uiState.update { it.copy(editCategoryDraft = category, residentEditError = null) }
+  }
+
+  fun onEditLocationSelect(location: String) {
+    _uiState.update { it.copy(editLocationDraft = location, residentEditError = null) }
+  }
+
+  fun onEditDescriptionChange(description: String) {
+    if (description.length <= 1000) {
+      _uiState.update { it.copy(editDescriptionDraft = description, residentEditError = null) }
+    }
+  }
+
+  fun onEditUrgentToggle(urgent: Boolean) {
+    _uiState.update { it.copy(editUrgentDraft = urgent, residentEditError = null) }
+  }
+
+  fun saveResidentEdit(resident: ResidentProfile, onSuccess: () -> Unit = {}) {
+    val state = _uiState.value
+    val item = state.ocorrencia ?: return
+    if (!item.canResidentEdit(resident)) return
+
+    _uiState.update { it.copy(isSavingResidentEdit = true, residentEditError = null) }
+    viewModelScope.launch {
+      val result = repository.updateOcorrenciaByResident(
+        id = item.id,
+        category = state.editCategoryDraft,
+        location = state.editLocationDraft,
+        description = state.editDescriptionDraft,
+        urgent = state.editUrgentDraft,
+      )
+      result.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isSavingResidentEdit = false, showEditDialog = false) }
+          onSuccess()
+        },
+        onFailure = { e ->
+          _uiState.update {
+            it.copy(
+              isSavingResidentEdit = false,
+              residentEditError = e.message ?: "Não foi possível guardar as alterações.",
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun onOpenDeleteDialog() {
+    _uiState.update { it.copy(showDeleteConfirmDialog = true, deleteError = null) }
+  }
+
+  fun onDismissDeleteDialog() {
+    if (_uiState.value.isDeleting) return
+    _uiState.update { it.copy(showDeleteConfirmDialog = false, deleteError = null) }
+  }
+
+  fun deleteOcorrencia(
+    resident: ResidentProfile,
+    nowMs: Long = System.currentTimeMillis(),
+    onDeleted: () -> Unit = {},
+  ) {
+    val item = _uiState.value.ocorrencia ?: return
+    val allowed = item.canResidentDelete(resident) || item.canAdminDelete(resident, nowMs)
+    if (!allowed) return
+
+    _uiState.update { it.copy(isDeleting = true, deleteError = null) }
+    viewModelScope.launch {
+      val result = repository.deleteOcorrencia(id = item.id, hasPhoto = item.hasPhoto)
+      result.fold(
+        onSuccess = {
+          _uiState.update {
+            it.copy(
+              isDeleting = false,
+              showDeleteConfirmDialog = false,
+              deleteError = null,
+            )
+          }
+          onDeleted()
+        },
+        onFailure = { e ->
+          _uiState.update {
+            it.copy(
+              isDeleting = false,
+              deleteError = e.message ?: "Não foi possível eliminar a ocorrência.",
             )
           }
         },

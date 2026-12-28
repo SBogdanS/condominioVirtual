@@ -93,7 +93,23 @@ service cloud.firestore {
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 2000
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isResident()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'reactions'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['readBy'])
+          || request.resource.data.get('readBy', {}).diff(resource.data.get('readBy', {})).affectedKeys().hasOnly([myCode()])
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions'])
+          || (
+            request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([myCode()])
+            && (
+              !(myCode() in request.resource.data.get('reactions', {}))
+              || request.resource.data.get('reactions', {})[myCode()] in ['👍', '❤️', '👌', '🙏', '👀']
+            )
+          )
+        );
+      allow delete: if false;
     }
 
     match /ocorrencias/{id} {
@@ -108,10 +124,31 @@ service cloud.firestore {
         && request.resource.data.description is string
         && request.resource.data.description.size() <= 1000
         && request.resource.data.createdAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (
+        isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt', 'resolvedAt'])
-        && request.resource.data.status in ['recebida', 'em_curso', 'resolvida'];
-      allow delete: if false;
+        && request.resource.data.status in ['recebida', 'em_curso', 'resolvida']
+      ) || (
+        isResident()
+        && resource.data.residentCode == myCode()
+        && resource.data.status != 'resolvida'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category', 'location', 'description', 'urgent', 'updatedAt'])
+        && request.resource.data.category in ['elevador', 'iluminacao', 'limpeza', 'garagem', 'agua', 'ruido', 'outro']
+        && request.resource.data.location in ['entrada', 'escadas', 'garagem', 'andar', 'exterior', 'outro']
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 1000
+        && request.resource.data.urgent is bool
+        && request.resource.data.updatedAt == request.time
+      );
+      allow delete: if (
+        isResident()
+        && resource.data.residentCode == myCode()
+        && resource.data.status == 'resolvida'
+      ) || (
+        isAdmin()
+        && resource.data.status == 'resolvida'
+        && resource.data.get('resolvedAt', request.time) <= request.time - duration.value(7, 'd')
+      );
     }
 
     match /ocorrenciasFotos/{id} {
@@ -123,7 +160,16 @@ service cloud.firestore {
         && request.resource.data.data is string
         && request.resource.data.data.size() < 700000
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if (
+        isResident()
+        && resource.data.residentCode == myCode()
+        && get(/databases/$(database)/documents/ocorrencias/$(id)).data.status == 'resolvida'
+      ) || (
+        isAdmin()
+        && get(/databases/$(database)/documents/ocorrencias/$(id)).data.status == 'resolvida'
+        && get(/databases/$(database)/documents/ocorrencias/$(id)).data.get('resolvedAt', request.time) <= request.time - duration.value(7, 'd')
+      );
     }
 
     match /adminLog/{id} {

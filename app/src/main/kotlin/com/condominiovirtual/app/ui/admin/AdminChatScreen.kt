@@ -79,8 +79,13 @@ fun AdminChatScreen(
   modifier: Modifier = Modifier,
   resident: ResidentProfile = CondominioRepository.defaultResident,
   viewModel: AdminChatViewModel = viewModel(
-    key = resident.code.ifBlank { resident.name },
-  ) { AdminChatViewModel(adminProfile = resident) },
+    key = "admin_${resident.code.ifBlank { resident.name }}",
+  ) {
+    AdminChatViewModel(
+      adminProfile = resident,
+      chatCacheStore = CondominioRepository.chatCacheStore,
+    )
+  },
 ) {
   if (!resident.isAdmin) {
     Surface(

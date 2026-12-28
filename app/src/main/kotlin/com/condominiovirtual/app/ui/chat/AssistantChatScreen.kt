@@ -52,14 +52,24 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.condominiovirtual.app.data.ChatMessage
+import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.MessageSender
+import com.condominiovirtual.app.data.ResidentProfile
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
 
 @Composable
 fun AssistantChatScreen(
   onBackClick: () -> Unit,
   modifier: Modifier = Modifier,
-  viewModel: AssistantChatViewModel = viewModel(),
+  resident: ResidentProfile = CondominioRepository.defaultResident,
+  viewModel: AssistantChatViewModel = viewModel(
+    key = "assistant_${resident.code.ifBlank { resident.name }}",
+  ) {
+    AssistantChatViewModel(
+      resident = resident,
+      chatCacheStore = CondominioRepository.chatCacheStore,
+    )
+  },
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 

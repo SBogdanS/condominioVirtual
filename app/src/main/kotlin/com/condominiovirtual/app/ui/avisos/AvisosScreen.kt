@@ -1,26 +1,28 @@
 package com.condominiovirtual.app.ui.avisos
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,17 +37,23 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.condominiovirtual.app.data.AVISO_REACTION_EMOJIS
 import com.condominiovirtual.app.data.Aviso
+import com.condominiovirtual.app.data.AvisoReadReceipt
 import com.condominiovirtual.app.data.AvisosFeedState
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
@@ -71,7 +79,17 @@ fun AvisosScreen(
     onDismissPublishDialog = viewModel::onDismissPublishDialog,
     onDraftTitleChange = viewModel::onDraftTitleChange,
     onDraftBodyChange = viewModel::onDraftBodyChange,
-    onPublishClick = { viewModel.publishAviso(resident.name) },
+    onPublishClick = {
+      viewModel.publishAviso(
+        authorName = resident.name,
+        authorCode = resident.code,
+        authorApartment = resident.apartment,
+      )
+    },
+    onAvisoClick = { aviso -> viewModel.onAvisoClick(aviso, resident) },
+    onMarkAllRead = { viewModel.markAllAsRead(resident) },
+    onToggleReaction = { aviso, emoji -> viewModel.toggleReaction(aviso, resident, emoji) },
+    onDismissReadersDialog = viewModel::onDismissReadersDialog,
     modifier = modifier,
   )
 }
@@ -86,18 +104,32 @@ internal fun AvisosContent(
   onDraftTitleChange: (String) -> Unit,
   onDraftBodyChange: (String) -> Unit,
   onPublishClick: () -> Unit,
+  onAvisoClick: (Aviso) -> Unit = {},
+  onMarkAllRead: () -> Unit = {},
+  onToggleReaction: (Aviso, String) -> Unit = { _, _ -> },
+  onDismissReadersDialog: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val unreadCount = remember(uiState.feedState, resident.code) {
+    val feed = uiState.feedState as? AvisosFeedState.Success
+    feed?.avisos?.count { !it.isReadBy(resident.code) } ?: 0
+  }
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.surface,
     topBar = {
-      AvisosTopBar(onBackClick = onBackClick)
+      AvisosTopBar(
+        onBackClick = onBackClick,
+        unreadCount = unreadCount,
+        onMarkAllRead = onMarkAllRead,
+      )
     },
     floatingActionButton = {
       if (resident.isAdmin) {
         ExtendedFloatingActionButton(
           onClick = onOpenPublishDialog,
+          modifier = Modifier.testTag("new_aviso_fab"),
           icon = { Icon(Icons.Filled.Add, contentDescription = null) },
           text = { Text("Novo aviso", style = MaterialTheme.typography.labelLarge) },
           containerColor = MaterialTheme.colorScheme.primary,
@@ -156,14 +188,24 @@ internal fun AvisosContent(
           } else {
             LazyColumn(
               modifier = Modifier.fillMaxSize(),
-              contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+              contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 20.dp,
+                bottom = if (resident.isAdmin) 96.dp else 24.dp,
+              ),
               verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
               items(
                 items = feed.avisos,
                 key = { it.id },
               ) { aviso ->
-                AvisoCardItem(aviso = aviso)
+                AvisoCardItem(
+                  aviso = aviso,
+                  resident = resident,
+                  onClick = { onAvisoClick(aviso) },
+                  onToggleReaction = { emoji -> onToggleReaction(aviso, emoji) },
+                )
               }
             }
           }
@@ -180,12 +222,22 @@ internal fun AvisosContent(
         onPublishClick = onPublishClick,
       )
     }
+
+    val selectedAviso = uiState.selectedAvisoForReaders
+    if (resident.isAdmin && selectedAviso != null) {
+      AvisoReadersDialog(
+        aviso = selectedAviso,
+        onDismiss = onDismissReadersDialog,
+      )
+    }
   }
 }
 
 @Composable
 private fun AvisosTopBar(
   onBackClick: () -> Unit,
+  unreadCount: Int,
+  onMarkAllRead: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Surface(
@@ -203,7 +255,9 @@ private fun AvisosTopBar(
       ) {
         Surface(
           onClick = onBackClick,
-          modifier = Modifier.size(48.dp),
+          modifier = Modifier
+            .size(48.dp)
+            .testTag("avisos_back_button"),
           shape = CircleShape,
           color = MaterialTheme.colorScheme.surfaceContainerLow,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -225,10 +279,33 @@ private fun AvisosTopBar(
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = "Informações do condomínio",
+            text = if (unreadCount > 0) {
+              if (unreadCount == 1) "1 aviso por ler" else "$unreadCount avisos por ler"
+            } else {
+              "Informações do condomínio"
+            },
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (unreadCount > 0) {
+              MaterialTheme.colorScheme.error
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
           )
+        }
+
+        if (unreadCount > 0) {
+          TextButton(
+            onClick = onMarkAllRead,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("mark_all_avisos_read_button"),
+          ) {
+            Text(
+              text = "Marcar lidos",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
         }
       }
 
@@ -240,8 +317,12 @@ private fun AvisosTopBar(
 @Composable
 private fun AvisoCardItem(
   aviso: Aviso,
+  resident: ResidentProfile,
+  onClick: () -> Unit,
+  onToggleReaction: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val isUnread = !aviso.isReadBy(resident.code)
   val formattedDate = remember(aviso.createdAt) {
     if (aviso.createdAt != null) {
       SimpleDateFormat("d 'de' MMM. yyyy, HH:mm", Locale.forLanguageTag("pt-PT")).format(aviso.createdAt)
@@ -249,12 +330,29 @@ private fun AvisoCardItem(
       ""
     }
   }
+  val counts = remember(aviso.reactions) { aviso.reactionCounts() }
+  val myReaction = aviso.myReaction(resident.code)
+  val readersCount = aviso.readBy.size
+
+  val containerColor = if (isUnread) {
+    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
+  } else {
+    MaterialTheme.colorScheme.surfaceContainerLowest
+  }
+  val borderColor = if (isUnread) {
+    MaterialTheme.colorScheme.error
+  } else {
+    MaterialTheme.colorScheme.outlineVariant
+  }
 
   Surface(
-    modifier = modifier.fillMaxWidth(),
+    onClick = onClick,
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("aviso_card_${aviso.id}"),
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    color = containerColor,
+    border = BorderStroke(if (isUnread) 1.5.dp else 1.dp, borderColor),
   ) {
     Column(
       modifier = Modifier
@@ -262,11 +360,33 @@ private fun AvisoCardItem(
         .padding(20.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        text = aviso.title,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = aviso.title,
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f),
+        )
+
+        if (isUnread) {
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.error,
+          ) {
+            Text(
+              text = "Novo",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onError,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+      }
 
       Text(
         text = aviso.body,
@@ -293,8 +413,178 @@ private fun AvisoCardItem(
           )
         }
       }
+
+      if (resident.isAdmin) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Visibility,
+            contentDescription = "Ver quem leu este aviso",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = when (readersCount) {
+              0 -> "Ainda ninguém leu — toque para ver"
+              1 -> "1 leitura — toque para ver quem leu"
+              else -> "$readersCount leituras — toque para ver quem leu"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        AVISO_REACTION_EMOJIS.forEach { emoji ->
+          val count = counts[emoji] ?: 0
+          val isSelected = myReaction == emoji
+          Box(
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("aviso_reaction_${aviso.id}_$emoji")
+              .clickable { onToggleReaction(emoji) },
+            contentAlignment = Alignment.Center,
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer
+              } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+              },
+              border = BorderStroke(
+                width = 1.dp,
+                color = if (isSelected) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.outlineVariant
+                },
+              ),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(text = emoji, fontSize = 16.sp)
+                if (count > 0) {
+                  Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) {
+                      MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
+}
+
+@Composable
+private fun AvisoReadersDialog(
+  aviso: Aviso,
+  onDismiss: () -> Unit,
+) {
+  val readers = remember(aviso.readBy) { aviso.readersSorted() }
+  val dateFormat = remember {
+    SimpleDateFormat("d 'de' MMM., HH:mm", Locale.forLanguageTag("pt-PT"))
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = "Quem leu o aviso",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = aviso.title,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    },
+    text = {
+      if (readers.isEmpty()) {
+        Text(
+          text = "Ainda nenhum morador leu este aviso.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        LazyColumn(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          items(
+            items = readers,
+            key = { it.residentCode },
+          ) { reader ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = reader.name,
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (reader.apartment.isNotBlank()) {
+                  Text(
+                    text = reader.apartment,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              if (reader.readAt != null) {
+                Text(
+                  text = dateFormat.format(reader.readAt),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+            }
+            HorizontalDivider(
+              modifier = Modifier.padding(top = 8.dp),
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Fechar", style = MaterialTheme.typography.labelLarge)
+      }
+    },
+  )
 }
 
 @Composable
@@ -419,11 +709,15 @@ private fun AvisosScreenPreview() {
               body = "A próxima reunião de condomínio realizar-se-á no dia 15 de janeiro, às 20:30, na sala de reuniões.",
               authorName = "Administração",
               createdAt = Date(),
+              readBy = mapOf(
+                "CODE1" to AvisoReadReceipt("CODE1", "Maria Silva", "2.º Esq.", Date()),
+              ),
+              reactions = mapOf("CODE1" to "👍", "CODE2" to "👍", "CODE3" to "❤️"),
             ),
           ),
         ),
       ),
-      resident = ResidentProfile("Ana", "Apartamento 3.º Direito", role = "admin"),
+      resident = ResidentProfile("Ana", "Apartamento 3.º Direito", role = "admin", code = "ADMIN1"),
       onBackClick = {},
       onOpenPublishDialog = {},
       onDismissPublishDialog = {},

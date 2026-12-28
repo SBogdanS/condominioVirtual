@@ -56,6 +56,32 @@ data class Ocorrencia(
       "resolvida" -> "Resolvida"
       else -> "Recebida"
     }
+
+  fun canResidentEdit(resident: ResidentProfile): Boolean =
+    resident.code.isNotBlank() && residentCode == resident.code && status != "resolvida"
+
+  fun canResidentDelete(resident: ResidentProfile): Boolean =
+    resident.code.isNotBlank() && residentCode == resident.code && status == "resolvida"
+
+  fun canAdminDelete(resident: ResidentProfile, nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (!resident.isAdmin || status != "resolvida" || resolvedAt == null) return false
+    return (nowMs - resolvedAt.time) >= ADMIN_DELETE_AFTER_MS
+  }
+
+  fun daysUntilAdminCanDelete(nowMs: Long = System.currentTimeMillis()): Int {
+    if (status != "resolvida" || resolvedAt == null) return -1
+    val remainingMs = ADMIN_DELETE_AFTER_MS - (nowMs - resolvedAt.time)
+    if (remainingMs <= 0L) return 0
+    return ((remainingMs + DAY_MS - 1L) / DAY_MS).toInt()
+  }
+
+  companion object {
+    const val DAY_MS: Long = 24L * 60L * 60L * 1000L
+    const val ADMIN_DELETE_AFTER_DAYS: Long = 7L
+    const val ADMIN_DELETE_AFTER_MS: Long = ADMIN_DELETE_AFTER_DAYS * DAY_MS
+    val VALID_CATEGORIES = setOf("elevador", "iluminacao", "limpeza", "garagem", "agua", "ruido", "outro")
+    val VALID_LOCATIONS = setOf("entrada", "escadas", "garagem", "andar", "exterior", "outro")
+  }
 }
 
 sealed interface OcorrenciasFeedState {
@@ -85,6 +111,19 @@ interface OcorrenciasRepository {
     newStatus: String,
     adminNote: String,
     currentStatus: String,
+  ): Result<Unit>
+
+  suspend fun updateOcorrenciaByResident(
+    id: String,
+    category: String,
+    location: String,
+    description: String,
+    urgent: Boolean,
+  ): Result<Unit>
+
+  suspend fun deleteOcorrencia(
+    id: String,
+    hasPhoto: Boolean,
   ): Result<Unit>
 }
 
@@ -239,6 +278,68 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
     }
   }
 
+  override suspend fun updateOcorrenciaByResident(
+    id: String,
+    category: String,
+    location: String,
+    description: String,
+    urgent: Boolean,
+  ): Result<Unit> {
+    val trimmedDescription = description.trim()
+    if (category !in Ocorrencia.VALID_CATEGORIES) {
+      return Result.failure(IllegalArgumentException("Categoria inválida."))
+    }
+    if (location !in Ocorrencia.VALID_LOCATIONS) {
+      return Result.failure(IllegalArgumentException("Local inválido."))
+    }
+    if (trimmedDescription.length > 1000) {
+      return Result.failure(IllegalArgumentException("Descrição demasiado longa."))
+    }
+
+    return try {
+      val updates = hashMapOf<String, Any>(
+        "category" to category,
+        "location" to location,
+        "description" to trimmedDescription,
+        "urgent" to urgent,
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+      firestore.collection("ocorrencias").document(id).update(updates).await()
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreOcorrencias", "Failed to edit ocorrencia $id", e)
+      val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        "Sem permissão para editar esta ocorrência (PERMISSION_DENIED)."
+      } else {
+        "Não foi possível guardar as alterações."
+      }
+      Result.failure(Exception(message))
+    }
+  }
+
+  override suspend fun deleteOcorrencia(
+    id: String,
+    hasPhoto: Boolean,
+  ): Result<Unit> {
+    return try {
+      val batch = firestore.batch()
+      batch.delete(firestore.collection("ocorrencias").document(id))
+      if (hasPhoto) {
+        batch.delete(firestore.collection("ocorrenciasFotos").document(id))
+      }
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreOcorrencias", "Failed to delete ocorrencia $id", e)
+      val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        "Sem permissão para eliminar esta ocorrência (PERMISSION_DENIED)."
+      } else {
+        "Não foi possível eliminar a ocorrência."
+      }
+      Result.failure(Exception(message))
+    }
+  }
+
   private fun parseOcorrencia(id: String, map: Map<String, Any>): Ocorrencia {
     return Ocorrencia(
       id = id,
@@ -301,8 +402,9 @@ class FakeOcorrenciasRepository(
   }
 
   override fun getOcorrenciaById(id: String): Flow<Ocorrencia?> = callbackFlow {
-    val found = _ocorrencias.value.find { it.id == id }
-    trySend(found)
+    _ocorrencias.collect { list ->
+      trySend(list.find { it.id == id })
+    }
     awaitClose {}
   }
 
@@ -366,6 +468,46 @@ class FakeOcorrenciasRepository(
       } else {
         item
       }
+    }
+    return Result.success(Unit)
+  }
+
+  override suspend fun updateOcorrenciaByResident(
+    id: String,
+    category: String,
+    location: String,
+    description: String,
+    urgent: Boolean,
+  ): Result<Unit> {
+    if (shouldFailUpdate) {
+      return Result.failure(Exception("Não foi possível guardar as alterações."))
+    }
+    _ocorrencias.value = _ocorrencias.value.map { item ->
+      if (item.id == id) {
+        item.copy(
+          category = category,
+          location = location,
+          description = description.trim(),
+          urgent = urgent,
+          updatedAt = Date(),
+        )
+      } else {
+        item
+      }
+    }
+    return Result.success(Unit)
+  }
+
+  override suspend fun deleteOcorrencia(
+    id: String,
+    hasPhoto: Boolean,
+  ): Result<Unit> {
+    if (shouldFailUpdate) {
+      return Result.failure(Exception("Não foi possível eliminar a ocorrência."))
+    }
+    _ocorrencias.value = _ocorrencias.value.filterNot { it.id == id }
+    if (hasPhoto) {
+      _fotos.remove(id)
     }
     return Result.success(Unit)
   }

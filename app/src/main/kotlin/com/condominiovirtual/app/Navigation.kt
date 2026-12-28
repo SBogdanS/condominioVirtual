@@ -198,6 +198,7 @@ fun MainNavigation(
 
           entry<AssistantChatRoute> {
             AssistantChatScreen(
+              resident = state.profile,
               onBackClick = {
                 backStack.removeLastOrNull()
               },

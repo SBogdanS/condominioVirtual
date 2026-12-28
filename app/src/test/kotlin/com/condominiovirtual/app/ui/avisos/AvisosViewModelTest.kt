@@ -125,4 +125,75 @@ class AvisosViewModelTest {
     assertFalse(resident.isAdmin)
     assertTrue(admin.isAdmin)
   }
+
+  @Test
+  fun clickAndMarkAllRead_updateReadStatusAndOpenReadersOnlyForAdmin() = runTest {
+    val aviso1 = Aviso(id = "a1", title = "Aviso 1", body = "Corpo 1", authorName = "Admin", createdAt = Date())
+    val aviso2 = Aviso(id = "a2", title = "Aviso 2", body = "Corpo 2", authorName = "Admin", createdAt = Date())
+    val repository = FakeAvisosRepository(initialAvisos = listOf(aviso1, aviso2))
+    val viewModel = AvisosViewModel(repository)
+    advanceUntilIdle()
+
+    val resident = ResidentProfile("Maria", "2.º Esq.", role = "resident", code = "RES1")
+    val admin = ResidentProfile("Carlos", "R/C", role = "admin", code = "ADM1")
+
+    // Resident taps aviso1 -> marks as read, does NOT open readers dialog
+    viewModel.onAvisoClick(aviso1, resident)
+    advanceUntilIdle()
+    val afterResidentClick = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos
+    assertTrue(afterResidentClick.first { it.id == "a1" }.isReadBy("RES1"))
+    assertFalse(afterResidentClick.first { it.id == "a2" }.isReadBy("RES1"))
+    assertNull(viewModel.uiState.value.selectedAvisoForReaders)
+
+    // Admin taps aviso1 -> marks as read for admin AND opens readers dialog showing Maria + Carlos
+    viewModel.onAvisoClick(afterResidentClick.first { it.id == "a1" }, admin)
+    advanceUntilIdle()
+    val dialogAviso = viewModel.uiState.value.selectedAvisoForReaders
+    assertNotNull(dialogAviso)
+    assertEquals(2, dialogAviso!!.readBy.size)
+    assertTrue(dialogAviso.readBy.containsKey("RES1"))
+    assertTrue(dialogAviso.readBy.containsKey("ADM1"))
+
+    viewModel.onDismissReadersDialog()
+    assertNull(viewModel.uiState.value.selectedAvisoForReaders)
+
+    // Resident marks all remaining as read
+    viewModel.markAllAsRead(resident)
+    advanceUntilIdle()
+    val afterMarkAll = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos
+    assertTrue(afterMarkAll.all { it.isReadBy("RES1") })
+  }
+
+  @Test
+  fun toggleReaction_addsSwitchesRemovesAndMarksRead() = runTest {
+    val aviso = Aviso(id = "a1", title = "Aviso", body = "Corpo", authorName = "Admin", createdAt = Date())
+    val repository = FakeAvisosRepository(initialAvisos = listOf(aviso))
+    val viewModel = AvisosViewModel(repository)
+    advanceUntilIdle()
+
+    val resident = ResidentProfile("João", "1.º Dto", role = "resident", code = "RES2")
+
+    // Add 👍
+    viewModel.toggleReaction(aviso, resident, "👍")
+    advanceUntilIdle()
+    var current = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos.first()
+    assertTrue(current.isReadBy("RES2"))
+    assertEquals("👍", current.myReaction("RES2"))
+    assertEquals(1, current.reactionCounts()["👍"])
+
+    // Switch to ❤️
+    viewModel.toggleReaction(current, resident, "❤️")
+    advanceUntilIdle()
+    current = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos.first()
+    assertEquals("❤️", current.myReaction("RES2"))
+    assertEquals(0, current.reactionCounts()["👍"])
+    assertEquals(1, current.reactionCounts()["❤️"])
+
+    // Toggle off ❤️
+    viewModel.toggleReaction(current, resident, "❤️")
+    advanceUntilIdle()
+    current = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos.first()
+    assertNull(current.myReaction("RES2"))
+    assertEquals(0, current.reactionCounts()["❤️"])
+  }
 }

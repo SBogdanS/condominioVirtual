@@ -1,10 +1,13 @@
 package com.condominiovirtual.app.data
 
 import android.util.Log
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import java.util.Date
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -12,13 +15,53 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
+val AVISO_REACTION_EMOJIS: List<String> = listOf("👍", "❤️", "👌", "🙏", "👀")
+
+data class AvisoReadReceipt(
+  val residentCode: String = "",
+  val name: String = "",
+  val apartment: String = "",
+  val readAt: Date? = null,
+)
+
 data class Aviso(
   val id: String = "",
   val title: String = "",
   val body: String = "",
   val authorName: String = "",
   val createdAt: Date? = null,
-)
+  val readBy: Map<String, AvisoReadReceipt> = emptyMap(),
+  val reactions: Map<String, String> = emptyMap(),
+) {
+  fun isReadBy(residentCode: String): Boolean {
+    if (residentCode.isBlank()) return true
+    return readBy.containsKey(residentCode)
+  }
+
+  fun myReaction(residentCode: String): String? {
+    if (residentCode.isBlank()) return null
+    return reactions[residentCode]
+  }
+
+  fun reactionCounts(): Map<String, Int> {
+    val counts = LinkedHashMap<String, Int>()
+    for (emoji in AVISO_REACTION_EMOJIS) {
+      counts[emoji] = 0
+    }
+    for (emoji in reactions.values) {
+      if (emoji in counts) {
+        counts[emoji] = (counts[emoji] ?: 0) + 1
+      }
+    }
+    return counts
+  }
+
+  fun readersSorted(): List<AvisoReadReceipt> =
+    readBy.values.sortedWith(
+      compareByDescending<AvisoReadReceipt> { it.readAt?.time ?: 0L }
+        .thenBy { it.name.lowercase() },
+    )
+}
 
 sealed interface AvisosFeedState {
   data object Loading : AvisosFeedState
@@ -28,7 +71,21 @@ sealed interface AvisosFeedState {
 
 interface AvisosRepository {
   fun getAvisosFeed(): Flow<AvisosFeedState>
-  suspend fun publishAviso(title: String, body: String, authorName: String): Result<Unit>
+  suspend fun publishAviso(
+    title: String,
+    body: String,
+    authorName: String,
+    authorCode: String = "",
+    authorApartment: String = "",
+  ): Result<Unit>
+
+  suspend fun markAvisoAsRead(avisoId: String, resident: ResidentProfile): Result<Unit>
+  suspend fun toggleReaction(
+    avisoId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
+  ): Result<Unit>
 }
 
 class FirestoreAvisosRepository : AvisosRepository {
@@ -64,12 +121,45 @@ class FirestoreAvisosRepository : AvisosRepository {
           val body = doc.getString("body") ?: ""
           val authorName = doc.getString("authorName") ?: ""
           val createdAt = doc.getTimestamp("createdAt")?.toDate()
+          val rawReadBy = doc.get("readBy") as? Map<*, *>
+          val readByMap = buildMap<String, AvisoReadReceipt> {
+            rawReadBy?.forEach { (key, value) ->
+              val code = key as? String ?: return@forEach
+              val entry = value as? Map<*, *> ?: return@forEach
+              val readAtDate = when (val ts = entry["readAt"]) {
+                is Timestamp -> ts.toDate()
+                is Date -> ts
+                else -> null
+              }
+              put(
+                code,
+                AvisoReadReceipt(
+                  residentCode = code,
+                  name = entry["name"] as? String ?: code,
+                  apartment = entry["apartment"] as? String ?: "",
+                  readAt = readAtDate,
+                ),
+              )
+            }
+          }
+          val rawReactions = doc.get("reactions") as? Map<*, *>
+          val reactionsMap = buildMap<String, String> {
+            rawReactions?.forEach { (key, value) ->
+              val code = key as? String ?: return@forEach
+              val emoji = value as? String ?: return@forEach
+              if (emoji in AVISO_REACTION_EMOJIS) {
+                put(code, emoji)
+              }
+            }
+          }
           Aviso(
             id = doc.id,
             title = title,
             body = body,
             authorName = authorName,
             createdAt = createdAt,
+            readBy = readByMap,
+            reactions = reactionsMap,
           )
         }
         trySend(AvisosFeedState.Success(list))
@@ -79,7 +169,13 @@ class FirestoreAvisosRepository : AvisosRepository {
     awaitClose { listener.remove() }
   }
 
-  override suspend fun publishAviso(title: String, body: String, authorName: String): Result<Unit> {
+  override suspend fun publishAviso(
+    title: String,
+    body: String,
+    authorName: String,
+    authorCode: String,
+    authorApartment: String,
+  ): Result<Unit> {
     val trimmedTitle = title.trim()
     val trimmedBody = body.trim()
 
@@ -97,10 +193,68 @@ class FirestoreAvisosRepository : AvisosRepository {
         "authorName" to authorName,
         "createdAt" to FieldValue.serverTimestamp(),
       )
-      firestore.collection("avisos").add(data).await()
+      val ref = firestore.collection("avisos").add(data).await()
+      if (authorCode.isNotBlank()) {
+        // Best effort: mark the author as having read their own announcement.
+        markAvisoAsRead(
+          avisoId = ref.id,
+          resident = ResidentProfile(
+            name = authorName,
+            apartment = authorApartment,
+            role = "admin",
+            code = authorCode,
+          ),
+        )
+      }
       Result.success(Unit)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      Log.e("FirestoreAvisosRepo", "Failed to publish aviso", e)
       Result.failure(Exception("Não foi possível publicar o aviso. Tente novamente."))
+    }
+  }
+
+  override suspend fun markAvisoAsRead(avisoId: String, resident: ResidentProfile): Result<Unit> {
+    val code = resident.code.trim()
+    if (avisoId.isBlank() || code.isBlank()) return Result.success(Unit)
+
+    return try {
+      val entry = mapOf(
+        "name" to resident.name.trim().ifBlank { code },
+        "apartment" to resident.apartment.trim(),
+        "readAt" to FieldValue.serverTimestamp(),
+      )
+      firestore.collection("avisos").document(avisoId)
+        .set(mapOf("readBy" to mapOf(code to entry)), SetOptions.merge())
+        .await()
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreAvisosRepo", "Failed to mark aviso read: $avisoId", e)
+      Result.failure(e)
+    }
+  }
+
+  override suspend fun toggleReaction(
+    avisoId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
+  ): Result<Unit> {
+    val code = residentCode.trim()
+    if (avisoId.isBlank() || code.isBlank() || emoji !in AVISO_REACTION_EMOJIS) {
+      return Result.failure(IllegalArgumentException("Reação inválida."))
+    }
+
+    return try {
+      val docRef = firestore.collection("avisos").document(avisoId)
+      if (currentEmoji == emoji) {
+        docRef.update(FieldPath.of("reactions", code), FieldValue.delete()).await()
+      } else {
+        docRef.set(mapOf("reactions" to mapOf(code to emoji)), SetOptions.merge()).await()
+      }
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreAvisosRepo", "Failed to toggle reaction on aviso: $avisoId", e)
+      Result.failure(e)
     }
   }
 }
@@ -116,14 +270,34 @@ class FakeAvisosRepository(
     if (shouldFailFeed) {
       trySend(AvisosFeedState.Error("Não foi possível carregar os avisos."))
     } else {
-      trySend(AvisosFeedState.Success(_avisos.value))
+      _avisos.collect { list ->
+        trySend(AvisosFeedState.Success(list))
+      }
     }
     awaitClose {}
   }
 
-  override suspend fun publishAviso(title: String, body: String, authorName: String): Result<Unit> {
+  override suspend fun publishAviso(
+    title: String,
+    body: String,
+    authorName: String,
+    authorCode: String,
+    authorApartment: String,
+  ): Result<Unit> {
     if (shouldFailPublish) {
       return Result.failure(Exception("Não foi possível publicar o aviso. Tente novamente."))
+    }
+    val initialReads = if (authorCode.isNotBlank()) {
+      mapOf(
+        authorCode to AvisoReadReceipt(
+          residentCode = authorCode,
+          name = authorName,
+          apartment = authorApartment,
+          readAt = Date(),
+        ),
+      )
+    } else {
+      emptyMap()
     }
     val newAviso = Aviso(
       id = "fake-${System.currentTimeMillis()}",
@@ -131,8 +305,55 @@ class FakeAvisosRepository(
       body = body.trim(),
       authorName = authorName,
       createdAt = Date(),
+      readBy = initialReads,
     )
     _avisos.value = listOf(newAviso) + _avisos.value
+    return Result.success(Unit)
+  }
+
+  override suspend fun markAvisoAsRead(avisoId: String, resident: ResidentProfile): Result<Unit> {
+    val code = resident.code.trim()
+    if (code.isBlank()) return Result.success(Unit)
+    _avisos.value = _avisos.value.map { aviso ->
+      if (aviso.id == avisoId) {
+        val updatedReads = aviso.readBy.toMutableMap()
+        updatedReads[code] = AvisoReadReceipt(
+          residentCode = code,
+          name = resident.name,
+          apartment = resident.apartment,
+          readAt = Date(),
+        )
+        aviso.copy(readBy = updatedReads)
+      } else {
+        aviso
+      }
+    }
+    return Result.success(Unit)
+  }
+
+  override suspend fun toggleReaction(
+    avisoId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
+  ): Result<Unit> {
+    val code = residentCode.trim()
+    if (code.isBlank() || emoji !in AVISO_REACTION_EMOJIS) {
+      return Result.failure(IllegalArgumentException("Reação inválida."))
+    }
+    _avisos.value = _avisos.value.map { aviso ->
+      if (aviso.id == avisoId) {
+        val updatedReactions = aviso.reactions.toMutableMap()
+        if (currentEmoji == emoji) {
+          updatedReactions.remove(code)
+        } else {
+          updatedReactions[code] = emoji
+        }
+        aviso.copy(reactions = updatedReactions)
+      } else {
+        aviso
+      }
+    }
     return Result.success(Unit)
   }
 }

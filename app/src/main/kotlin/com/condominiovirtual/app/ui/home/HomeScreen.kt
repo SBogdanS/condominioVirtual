@@ -36,7 +36,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,8 +49,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.condominiovirtual.app.data.AvisosFeedState
+import com.condominiovirtual.app.data.AvisosRepository
 import com.condominiovirtual.app.data.ConfigRepository
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
@@ -65,15 +70,28 @@ fun HomeScreen(
   onOpenAdmin: () -> Unit = {},
   resident: ResidentProfile = CondominioRepository.defaultResident,
   configRepository: ConfigRepository = CondominioRepository.configRepository,
+  avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   var showWhatsAppDialog by remember { mutableStateOf(false) }
   var whatsappDialogMessage by remember { mutableStateOf("") }
   var isCheckingWhatsApp by remember { mutableStateOf(false) }
+  var unreadAvisosCount by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(avisosRepository, resident.code) {
+    avisosRepository.getAvisosFeed().collect { feed ->
+      unreadAvisosCount = if (feed is AvisosFeedState.Success) {
+        feed.avisos.count { !it.isReadBy(resident.code) }
+      } else {
+        0
+      }
+    }
+  }
 
   HomeScreenContent(
     resident = resident,
+    unreadAvisosCount = unreadAvisosCount,
     onOpenAssistant = onOpenAssistant,
     onOpenAvisos = onOpenAvisos,
     onOpenOcorrencias = onOpenOcorrencias,
@@ -155,6 +173,7 @@ internal fun HomeScreenContent(
   onOpenAdmin: () -> Unit,
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
+  unreadAvisosCount: Int = 0,
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
@@ -258,13 +277,37 @@ internal fun HomeScreenContent(
           onClick = onOpenWhatsApp,
         )
 
+        val hasUnreadAvisos = unreadAvisosCount > 0
         HomeInteractiveCard(
           title = "Avisos",
-          subtitle = "Consultar avisos do condomínio",
+          subtitle = when (unreadAvisosCount) {
+            0 -> "Consultar avisos do condomínio"
+            1 -> "1 aviso novo por ler"
+            else -> "$unreadAvisosCount avisos novos por ler"
+          },
           leadingIcon = Icons.Filled.Campaign,
-          leadingContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-          leadingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          leadingContainerColor = if (hasUnreadAvisos) {
+            MaterialTheme.colorScheme.error
+          } else {
+            MaterialTheme.colorScheme.tertiaryContainer
+          },
+          leadingContentColor = if (hasUnreadAvisos) {
+            MaterialTheme.colorScheme.onError
+          } else {
+            MaterialTheme.colorScheme.onTertiaryContainer
+          },
           trailingIcon = Icons.Rounded.ChevronRight,
+          cardContainerColor = if (hasUnreadAvisos) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+          } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+          },
+          cardBorderColor = if (hasUnreadAvisos) {
+            MaterialTheme.colorScheme.error
+          } else {
+            MaterialTheme.colorScheme.outlineVariant
+          },
+          badgeCount = unreadAvisosCount,
           onClick = onOpenAvisos,
         )
 
@@ -304,6 +347,9 @@ private fun HomeInteractiveCard(
   trailingIcon: ImageVector,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  cardContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+  cardBorderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+  badgeCount: Int = 0,
 ) {
   Surface(
     onClick = onClick,
@@ -311,8 +357,8 @@ private fun HomeInteractiveCard(
       .fillMaxWidth()
       .heightIn(min = 112.dp),
     shape = RoundedCornerShape(24.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    color = cardContainerColor,
+    border = BorderStroke(if (badgeCount > 0) 1.5.dp else 1.dp, cardBorderColor),
   ) {
     Row(
       modifier = Modifier
@@ -348,14 +394,34 @@ private fun HomeInteractiveCard(
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = if (badgeCount > 0) {
+            MaterialTheme.colorScheme.error
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+          fontWeight = if (badgeCount > 0) FontWeight.SemiBold else FontWeight.Normal,
         )
+      }
+
+      if (badgeCount > 0) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.error,
+        ) {
+          Text(
+            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onError,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
       }
 
       Icon(
         imageVector = trailingIcon,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
+        tint = if (badgeCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(28.dp),
       )
     }

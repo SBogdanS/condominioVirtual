@@ -14,6 +14,7 @@ data class ChatMessage(
   val sender: MessageSender,
   val text: String,
   val timestamp: String,
+  val createdAtMs: Long = System.currentTimeMillis(),
 )
 
 object CondominioRepository {
@@ -24,6 +25,7 @@ object CondominioRepository {
   var assistantRepository: AssistantRepository = FirebaseAssistantRepository()
   var adminRepository: AdminRepository = FirestoreAdminRepository()
   var adminAgentRepository: AdminAgentRepository = FirebaseAdminAgentRepository()
+  var chatCacheStore: ChatCacheStore = InMemoryChatCacheStore()
 
   val defaultResident = ResidentProfile(
     name = "Ana", // TEST_DATA: заменить настоящими данными

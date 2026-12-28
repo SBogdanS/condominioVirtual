@@ -3,9 +3,12 @@ package com.condominiovirtual.app.ui.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.condominiovirtual.app.data.AssistantRepository
+import com.condominiovirtual.app.data.ChatCacheStore
 import com.condominiovirtual.app.data.ChatMessage
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.InMemoryChatCacheStore
 import com.condominiovirtual.app.data.MessageSender
+import com.condominiovirtual.app.data.ResidentProfile
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,8 +25,18 @@ data class AssistantChatUiState(
 
 class AssistantChatViewModel(
   private val assistantRepository: AssistantRepository = CondominioRepository.assistantRepository,
+  private val resident: ResidentProfile = CondominioRepository.defaultResident,
+  private val chatCacheStore: ChatCacheStore = InMemoryChatCacheStore(),
 ) : ViewModel() {
-  private val _uiState = MutableStateFlow(AssistantChatUiState())
+  private val cacheKey: String = resident.code.ifBlank { resident.name.ifBlank { "default" } }
+
+  private val _uiState = MutableStateFlow(
+    AssistantChatUiState(
+      messages = chatCacheStore.loadAssistantMessages(cacheKey).ifEmpty {
+        CondominioRepository.initialChatMessages()
+      },
+    ),
+  )
   val uiState: StateFlow<AssistantChatUiState> = _uiState.asStateFlow()
 
   private var lastMessageTimestampMs: Long = 0L
@@ -60,17 +73,20 @@ class AssistantChatViewModel(
       sender = MessageSender.RESIDENT,
       text = trimmed,
       timestamp = CondominioRepository.currentTimeFormatted(),
+      createdAtMs = now,
     )
 
     val currentHistory = state.messages
+    val withResident = currentHistory + residentMessage
     _uiState.update {
       it.copy(
-        messages = currentHistory + residentMessage,
+        messages = withResident,
         draftMessage = "",
         isAssistantTyping = true,
         rateLimitError = null,
       )
     }
+    chatCacheStore.saveAssistantMessages(cacheKey, withResident, now)
 
     viewModelScope.launch {
       val result = assistantRepository.generateAssistantResponse(currentHistory, trimmed)
@@ -79,16 +95,20 @@ class AssistantChatViewModel(
         onFailure = { it.message ?: "Não foi possível obter resposta. Tente novamente." },
       )
 
+      val replyNow = System.currentTimeMillis()
       val assistantMessage = ChatMessage(
         id = UUID.randomUUID().toString(),
         sender = MessageSender.ASSISTANT,
         text = replyText,
         timestamp = CondominioRepository.currentTimeFormatted(),
+        createdAtMs = replyNow,
       )
 
       _uiState.update {
+        val updated = it.messages + assistantMessage
+        chatCacheStore.saveAssistantMessages(cacheKey, updated, replyNow)
         it.copy(
-          messages = it.messages + assistantMessage,
+          messages = updated,
           isAssistantTyping = false,
         )
       }

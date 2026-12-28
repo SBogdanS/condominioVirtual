@@ -6,7 +6,9 @@ import com.condominiovirtual.app.data.AdminAgentRepository
 import com.condominiovirtual.app.data.AdminChatMessage
 import com.condominiovirtual.app.data.AdminRepository
 import com.condominiovirtual.app.data.AvisosRepository
+import com.condominiovirtual.app.data.ChatCacheStore
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.InMemoryChatCacheStore
 import com.condominiovirtual.app.data.MessageSender
 import com.condominiovirtual.app.data.ProposedAction
 import com.condominiovirtual.app.data.ResidentProfile
@@ -38,9 +40,18 @@ class AdminChatViewModel(
   private val adminRepository: AdminRepository = CondominioRepository.adminRepository,
   private val adminAgentRepository: AdminAgentRepository = CondominioRepository.adminAgentRepository,
   private val avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
+  private val chatCacheStore: ChatCacheStore = InMemoryChatCacheStore(),
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(AdminChatUiState())
+  private val cacheKey: String = adminProfile.code.ifBlank { adminProfile.name.ifBlank { "admin" } }
+
+  private val _uiState = MutableStateFlow(
+    AdminChatUiState(
+      messages = chatCacheStore.loadAdminMessages(cacheKey).ifEmpty {
+        AdminChatUiState().messages
+      },
+    ),
+  )
   val uiState: StateFlow<AdminChatUiState> = _uiState.asStateFlow()
 
   private var lastMessageTimestampMs: Long = 0L
@@ -72,25 +83,30 @@ class AdminChatViewModel(
       sender = MessageSender.RESIDENT,
       text = trimmed,
       timestamp = CondominioRepository.currentTimeFormatted(),
+      createdAtMs = now,
     )
 
     val previousHistory = state.messages
+    val withResident = previousHistory + residentMsg
     _uiState.update {
       it.copy(
-        messages = previousHistory + residentMsg,
+        messages = withResident,
         draftMessage = "",
         isAgentTyping = true,
         rateLimitError = null,
       )
     }
+    chatCacheStore.saveAdminMessages(cacheKey, withResident, now)
 
     viewModelScope.launch {
       val result = adminAgentRepository.processAdminMessage(previousHistory, trimmed)
       result.fold(
         onSuccess = { replyMsg ->
           _uiState.update {
+            val updated = it.messages + replyMsg
+            chatCacheStore.saveAdminMessages(cacheKey, updated)
             it.copy(
-              messages = it.messages + replyMsg,
+              messages = updated,
               isAgentTyping = false,
             )
           }
@@ -103,8 +119,10 @@ class AdminChatViewModel(
             timestamp = CondominioRepository.currentTimeFormatted(),
           )
           _uiState.update {
+            val updated = it.messages + errorMsg
+            chatCacheStore.saveAdminMessages(cacheKey, updated)
             it.copy(
-              messages = it.messages + errorMsg,
+              messages = updated,
               isAgentTyping = false,
             )
           }
@@ -208,7 +226,13 @@ class AdminChatViewModel(
           )
         }
         is ProposedAction.PublishAviso -> {
-          val result = avisosRepository.publishAviso(action.title, action.body, adminProfile.name)
+          val result = avisosRepository.publishAviso(
+            title = action.title,
+            body = action.body,
+            authorName = adminProfile.name,
+            authorCode = adminProfile.code,
+            authorApartment = adminProfile.apartment,
+          )
           result.fold(
             onSuccess = {
               adminRepository.writeLog("publishAviso", "Publicado aviso: ${action.title}")
@@ -256,6 +280,7 @@ class AdminChatViewModel(
           msg
         }
       }
+      chatCacheStore.saveAdminMessages(cacheKey, updated)
       state.copy(messages = updated)
     }
   }
@@ -275,7 +300,9 @@ class AdminChatViewModel(
     )
     result.onSuccess { reply ->
       _uiState.update { state ->
-        state.copy(messages = state.messages + reply)
+        val updated = state.messages + reply
+        chatCacheStore.saveAdminMessages(cacheKey, updated)
+        state.copy(messages = updated)
       }
     }
   }
