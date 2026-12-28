@@ -2,10 +2,7 @@ package com.condominiovirtual.app.data
 
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ktx.firestore
-import com.google.firebase.ktx.Firebase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,8 +36,8 @@ interface AuthRepository {
 }
 
 class FirebaseAuthRepository : AuthRepository {
-  private val auth: FirebaseAuth get() = Firebase.auth
-  private val firestore: FirebaseFirestore get() = Firebase.firestore
+  private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
+  private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
 
   private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
   override val authState: StateFlow<AuthState> = _authState.asStateFlow()

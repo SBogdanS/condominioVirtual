@@ -2,10 +2,11 @@ package com.condominiovirtual.app.data
 
 import android.util.Log
 import com.condominiovirtual.app.DEFAULT_ASSISTANT_MODEL
-import com.google.firebase.FirebaseApp
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.content
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.vertexai.FirebaseVertexAI
-import com.google.firebase.vertexai.type.content
 import kotlinx.coroutines.tasks.await
 
 interface AssistantRepository {
@@ -62,7 +63,7 @@ class FirebaseAssistantRepository : AssistantRepository {
     }
 
     return try {
-      val generativeModel = FirebaseVertexAI.getInstance(FirebaseApp.getInstance()).generativeModel(
+      val generativeModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
         modelName = modelName,
         systemInstruction = content { text(systemInstruction) },
       )
@@ -92,7 +93,7 @@ class FirebaseAssistantRepository : AssistantRepository {
         msg.contains("429") || msg.contains("quota") || msg.contains("resource_exhausted") || msg.contains("rate") ->
           "O assistente está ocupado. Tente mais tarde."
         else ->
-          "Não foi possível obter resposta. Tente novamente."
+          "Não foiível obter resposta. Tente novamente."
       }
       Result.failure(Exception(errorText))
     }
