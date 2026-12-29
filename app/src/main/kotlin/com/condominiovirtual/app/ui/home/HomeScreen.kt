@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +52,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.condominiovirtual.app.data.AvisosFeedState
+import com.condominiovirtual.app.data.AvisosRepository
 import com.condominiovirtual.app.data.ConfigRepository
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
@@ -69,6 +72,7 @@ fun HomeScreen(
   onOpenAdmin: () -> Unit = {},
   resident: ResidentProfile = CondominioRepository.defaultResident,
   configRepository: ConfigRepository = CondominioRepository.configRepository,
+  avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -76,11 +80,24 @@ fun HomeScreen(
   var whatsappDialogMessage by remember { mutableStateOf("") }
   var isCheckingWhatsApp by remember { mutableStateOf(false) }
 
+  var unreadAvisosCount by remember { mutableIntStateOf(0) }
   var unreadOcorrenciasCount by remember { mutableIntStateOf(0) }
 
-  LaunchedEffect(resident.code, resident.isAdmin) {
+  LaunchedEffect(resident.code, avisosRepository) {
+    if (resident.code.isBlank()) {
+      unreadAvisosCount = 0
+      return@LaunchedEffect
+    }
+    avisosRepository.getAvisosFeed().collect { feedState ->
+      if (feedState is AvisosFeedState.Success) {
+        unreadAvisosCount = feedState.avisos.count { !it.isReadBy(resident.code) }
+      }
+    }
+  }
+
+  DisposableEffect(resident.code, resident.isAdmin) {
     val firestore = FirebaseFirestore.getInstance()
-    if (resident.isAdmin) {
+    val registration = if (resident.isAdmin) {
       firestore.collection("ocorrencias")
         .whereEqualTo("status", "recebida")
         .addSnapshotListener { snapshot, error ->
@@ -88,7 +105,7 @@ fun HomeScreen(
             unreadOcorrenciasCount = snapshot.size()
           }
         }
-    } else {
+    } else if (resident.code.isNotBlank()) {
       val lastOpened = UnreadBadgeStore.getLastOpenedTimestamp(context, resident.code)
       firestore.collection("ocorrencias")
         .whereEqualTo("residentCode", resident.code)
@@ -102,11 +119,18 @@ fun HomeScreen(
             unreadOcorrenciasCount = count
           }
         }
+    } else {
+      unreadOcorrenciasCount = 0
+      null
+    }
+    onDispose {
+      registration?.remove()
     }
   }
 
   HomeScreenContent(
     resident = resident,
+    unreadAvisosCount = unreadAvisosCount,
     unreadOcorrenciasCount = unreadOcorrenciasCount,
     onOpenAssistant = onOpenAssistant,
     onOpenAvisos = onOpenAvisos,
@@ -183,6 +207,7 @@ fun HomeScreen(
 @Composable
 internal fun HomeScreenContent(
   resident: ResidentProfile,
+  unreadAvisosCount: Int = 0,
   unreadOcorrenciasCount: Int = 0,
   onOpenAssistant: () -> Unit,
   onOpenAvisos: () -> Unit,
@@ -293,13 +318,20 @@ internal fun HomeScreenContent(
           onClick = onOpenWhatsApp,
         )
 
+        val hasUnreadAvisos = unreadAvisosCount > 0
         HomeInteractiveCard(
           title = "Avisos",
-          subtitle = "Consultar avisos do condomínio",
+          subtitle = when {
+            unreadAvisosCount == 0 -> "Consultar avisos do condomínio"
+            unreadAvisosCount == 1 -> "1 aviso novo por ler"
+            else -> "$unreadAvisosCount avisos novos por ler"
+          },
           leadingIcon = Icons.Filled.Campaign,
-          leadingContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-          leadingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          leadingContainerColor = if (hasUnreadAvisos) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiaryContainer,
+          leadingContentColor = if (hasUnreadAvisos) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onTertiaryContainer,
           trailingIcon = Icons.Rounded.ChevronRight,
+          badgeCount = unreadAvisosCount,
+          isHighlighted = hasUnreadAvisos,
           onClick = onOpenAvisos,
         )
 
@@ -346,6 +378,7 @@ private fun HomeInteractiveCard(
   leadingContentColor: Color,
   trailingIcon: ImageVector,
   badgeCount: Int = 0,
+  isHighlighted: Boolean = false,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -355,8 +388,15 @@ private fun HomeInteractiveCard(
       .fillMaxWidth()
       .heightIn(min = 112.dp),
     shape = RoundedCornerShape(24.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    color = if (isHighlighted) {
+      MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerLowest
+    },
+    border = BorderStroke(
+      width = if (isHighlighted) 1.5.dp else 1.dp,
+      color = if (isHighlighted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+    ),
   ) {
     Row(
       modifier = Modifier

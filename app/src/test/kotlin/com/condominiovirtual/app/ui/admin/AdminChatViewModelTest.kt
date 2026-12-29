@@ -4,6 +4,7 @@ import com.condominiovirtual.app.data.AvisosFeedState
 import com.condominiovirtual.app.data.FakeAdminAgentRepository
 import com.condominiovirtual.app.data.FakeAdminRepository
 import com.condominiovirtual.app.data.FakeAvisosRepository
+import com.condominiovirtual.app.data.InMemoryChatCacheStore
 import com.condominiovirtual.app.data.MessageSender
 import com.condominiovirtual.app.data.ProposedAction
 import com.condominiovirtual.app.data.ResidentProfile
@@ -254,6 +255,42 @@ class AdminChatViewModelTest {
     assertEquals(1, feed.avisos.size)
     assertEquals("Carlos", feed.avisos.first().authorName)
     assertEquals("publishAviso", adminRepo.logs.last().first)
+  }
+
+  @Test
+  fun publishAviso_withAdminCode_marksAuthorAsReadAndPersistsCache() = runTest {
+    val admin = ResidentProfile(name = "Carlos", apartment = "R/C", role = "admin", code = "ADM01")
+    val adminRepo = FakeAdminRepository()
+    val agentRepo = FakeAdminAgentRepository(mockReply = "Pronto!")
+    val avisosRepo = FakeAvisosRepository()
+    val cache = InMemoryChatCacheStore()
+
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+      chatCacheStore = cache,
+    )
+
+    viewModel.onDraftChange("Olá")
+    viewModel.sendMessage()
+    advanceUntilIdle()
+
+    viewModel.confirmAction("msg-aviso", ProposedAction.PublishAviso("Elevador", "Manutenção amanhã."))
+    advanceUntilIdle()
+
+    val feed = avisosRepo.getAvisosFeed().first() as AvisosFeedState.Success
+    assertTrue(feed.avisos.first().isReadBy("ADM01"))
+
+    val restoredVm = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = agentRepo,
+      avisosRepository = avisosRepo,
+      chatCacheStore = cache,
+    )
+    assertEquals(viewModel.uiState.value.messages.size, restoredVm.uiState.value.messages.size)
   }
 
   @Test

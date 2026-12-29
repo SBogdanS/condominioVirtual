@@ -43,8 +43,9 @@ class SystemInstructionBuilderTest {
     val d2 = KnowledgeDocument(id = "2", title = "Doc 2", text = longText, order = 2)
 
     val instruction = SystemInstructionBuilder.buildSystemInstruction(listOf(d1, d2))
+    val baseHeaderAllowance = SystemInstructionBuilder.buildSystemInstruction(emptyList()).length
 
-    assertTrue(instruction.length <= 31500)
+    assertTrue(instruction.length <= SystemInstructionBuilder.MAX_KNOWLEDGE_CHARS + baseHeaderAllowance + 100)
   }
 
   @Test
@@ -78,5 +79,31 @@ class SystemInstructionBuilderTest {
     assertFalse(instruction.contains("PRIVCODE"))
     assertFalse(instruction.contains("Ana Secreta"))
     assertFalse(instruction.contains("4.º Esq."))
+  }
+
+  @Test
+  fun buildSystemInstruction_preservesFullKnowledgeAndAvisos_whileCappingOcorrenciaDescriptionAt300() {
+    val knowledgeMarker = "FINAL_DO_REGULAMENTO"
+    val avisoMarker = "FINAL_DO_AVISO"
+    val occMarker = "TEXTO_MUITO_LONGO_MORADOR"
+
+    val instruction = SystemInstructionBuilder.buildSystemInstruction(
+      documents = listOf(KnowledgeDocument(id = "k1", title = "Regulamento", text = "X".repeat(400) + knowledgeMarker, order = 1)),
+      avisos = listOf(Aviso(id = "a1", title = "Aviso Longo", body = "Y".repeat(400) + avisoMarker, createdAt = Date())),
+      ocorrencias = listOf(
+        Ocorrencia(
+          id = "o1",
+          category = "outro",
+          location = "outro",
+          description = "Z".repeat(400) + occMarker,
+          status = "recebida",
+          createdAt = Date(),
+        ),
+      ),
+    )
+
+    assertTrue(instruction.contains(knowledgeMarker))
+    assertTrue(instruction.contains(avisoMarker))
+    assertFalse(instruction.contains(occMarker))
   }
 }

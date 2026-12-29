@@ -1,5 +1,6 @@
 package com.condominiovirtual.app
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.FileChatCacheStore
@@ -20,9 +22,12 @@ import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 
 class MainActivity : ComponentActivity() {
+  private val navigateToState = mutableStateOf<String?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     CondominioRepository.chatCacheStore = FileChatCacheStore(applicationContext)
+    navigateToState.value = intent?.getStringExtra("navigate_to")
 
     try {
       FirebaseApp.initializeApp(this)
@@ -45,9 +50,17 @@ class MainActivity : ComponentActivity() {
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background,
         ) {
-          MainNavigation()
+          MainNavigation(initialNavigateTo = navigateToState.value)
         }
       }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    intent.getStringExtra("navigate_to")?.let { target ->
+      navigateToState.value = target
     }
   }
 }

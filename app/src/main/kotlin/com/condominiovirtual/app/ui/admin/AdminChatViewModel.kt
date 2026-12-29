@@ -6,7 +6,9 @@ import com.condominiovirtual.app.data.AdminAgentRepository
 import com.condominiovirtual.app.data.AdminChatMessage
 import com.condominiovirtual.app.data.AdminRepository
 import com.condominiovirtual.app.data.AvisosRepository
+import com.condominiovirtual.app.data.ChatCacheStore
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.InMemoryChatCacheStore
 import com.condominiovirtual.app.data.MessageSender
 import com.condominiovirtual.app.data.ProposedAction
 import com.condominiovirtual.app.data.ResidentProfile
@@ -38,9 +40,18 @@ class AdminChatViewModel(
   private val adminRepository: AdminRepository = CondominioRepository.adminRepository,
   private val adminAgentRepository: AdminAgentRepository = CondominioRepository.adminAgentRepository,
   private val avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
+  private val chatCacheStore: ChatCacheStore = InMemoryChatCacheStore(),
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(AdminChatUiState())
+  private val cacheKey: String = adminProfile.code.ifBlank { adminProfile.name.ifBlank { "admin_default" } }
+
+  private val _uiState = MutableStateFlow(
+    AdminChatUiState(
+      messages = chatCacheStore.loadAdminMessages(cacheKey).ifEmpty {
+        AdminChatUiState().messages
+      },
+    ),
+  )
   val uiState: StateFlow<AdminChatUiState> = _uiState.asStateFlow()
 
   private var lastMessageTimestampMs: Long = 0L
@@ -72,6 +83,7 @@ class AdminChatViewModel(
       sender = MessageSender.RESIDENT,
       text = trimmed,
       timestamp = CondominioRepository.currentTimeFormatted(),
+      createdAtMs = now,
     )
 
     val updatedMessages = state.messages + residentMsg
@@ -83,19 +95,22 @@ class AdminChatViewModel(
         rateLimitError = null,
       )
     }
+    chatCacheStore.saveAdminMessages(cacheKey, updatedMessages, now)
 
     viewModelScope.launch {
       val result = adminAgentRepository.processAdminMessage(updatedMessages, trimmed)
       result.fold(
         onSuccess = { replyMsg ->
           _uiState.update {
+            val withReply = it.messages + replyMsg
+            chatCacheStore.saveAdminMessages(cacheKey, withReply)
             it.copy(
-              messages = it.messages + replyMsg,
+              messages = withReply,
               isAgentTyping = false,
             )
           }
         },
-        onFailure = { e ->
+        onFailure = { _ ->
           val errorMsg = AdminChatMessage(
             id = UUID.randomUUID().toString(),
             sender = MessageSender.ASSISTANT,
@@ -103,8 +118,10 @@ class AdminChatViewModel(
             timestamp = CondominioRepository.currentTimeFormatted(),
           )
           _uiState.update {
+            val withError = it.messages + errorMsg
+            chatCacheStore.saveAdminMessages(cacheKey, withError)
             it.copy(
-              messages = it.messages + errorMsg,
+              messages = withError,
               isAgentTyping = false,
             )
           }
@@ -196,7 +213,13 @@ class AdminChatViewModel(
           sendAgentResult("setWhatsappUrl", status)
         }
         is ProposedAction.PublishAviso -> {
-          val result = avisosRepository.publishAviso(action.title, action.body, adminProfile.name)
+          val result = avisosRepository.publishAviso(
+            title = action.title,
+            body = action.body,
+            authorName = adminProfile.name,
+            authorCode = adminProfile.code,
+            authorApartment = adminProfile.apartment,
+          )
           if (result.isSuccess) {
             adminRepository.writeLog("publishAviso", "Publicado aviso: ${action.title}")
           }
@@ -233,6 +256,7 @@ class AdminChatViewModel(
           msg
         }
       }
+      chatCacheStore.saveAdminMessages(cacheKey, updated)
       state.copy(messages = updated)
     }
   }
@@ -241,7 +265,9 @@ class AdminChatViewModel(
     val result = adminAgentRepository.sendFunctionResult(_uiState.value.messages, functionName, status)
     result.onSuccess { reply ->
       _uiState.update { state ->
-        state.copy(messages = state.messages + reply)
+        val updated = state.messages + reply
+        chatCacheStore.saveAdminMessages(cacheKey, updated)
+        state.copy(messages = updated)
       }
     }
   }

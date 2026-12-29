@@ -83,6 +83,7 @@ fun AdminChatScreen(
   ) {
     AdminChatViewModel(
       adminProfile = resident,
+      chatCacheStore = CondominioRepository.chatCacheStore,
     )
   },
 ) {
@@ -265,7 +266,7 @@ internal fun AdminChatContent(
           isProcessing = uiState.isAgentTyping,
           onConfirmAction = { action -> onConfirmAction(message.id, action) },
           onCancelAction = { action ->
-            onCancelAction(message.id, action.javaClass.simpleName)
+            onCancelAction(message.id, action.functionName)
           },
         )
       }

@@ -45,8 +45,7 @@ object SystemInstructionBuilder {
 
       for (doc in documents.sortedBy { it.order }) {
         if (rawDocsBuilder.length >= MAX_KNOWLEDGE_CHARS) break
-        val safeText = UntrustedDataWrapper.truncateText(doc.text, 300)
-        val itemText = "=== Documento: ${doc.title} ===\n$safeText\n\n"
+        val itemText = "=== Documento: ${doc.title} ===\n${doc.text.trim()}\n\n"
         if (rawDocsBuilder.length + itemText.length > MAX_KNOWLEDGE_CHARS) {
           val remainingCapacity = MAX_KNOWLEDGE_CHARS - rawDocsBuilder.length
           if (remainingCapacity > 0) {
@@ -78,8 +77,7 @@ object SystemInstructionBuilder {
         } else {
           "- ${aviso.title.trim()}"
         }
-        val safeBody = UntrustedDataWrapper.truncateText(aviso.body, 300)
-        val itemText = "$headerLine\n$safeBody\n\n"
+        val itemText = "$headerLine\n${aviso.body.trim()}\n\n"
         if (avisosBuilder.length + itemText.length > MAX_AVISOS_CHARS) break
         avisosBuilder.append(itemText)
       }
