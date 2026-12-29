@@ -83,7 +83,6 @@ fun AdminChatScreen(
   ) {
     AdminChatViewModel(
       adminProfile = resident,
-      chatCacheStore = CondominioRepository.chatCacheStore,
     )
   },
 ) {
@@ -266,7 +265,7 @@ internal fun AdminChatContent(
           isProcessing = uiState.isAgentTyping,
           onConfirmAction = { action -> onConfirmAction(message.id, action) },
           onCancelAction = { action ->
-            onCancelAction(message.id, action.functionName)
+            onCancelAction(message.id, action.javaClass.simpleName)
           },
         )
       }
@@ -433,6 +432,7 @@ private fun ConfirmationActionCard(
       val title = when (action) {
         is ProposedAction.AddResident -> "Criar morador: ${action.name}, ${action.apartment}"
         is ProposedAction.SetResidentActive -> "${if (action.active) "Ativar" else "Desativar"} morador: ${action.name}, ${action.apartment}"
+        is ProposedAction.ResetResidentCode -> "Gerar novo código para ${action.name}, ${action.apartment}. O código antigo deixará de funcionar."
         is ProposedAction.SaveKnowledge -> "Guardar documento: ${action.title}"
         is ProposedAction.SetWhatsappUrl -> "Atualizar ligação do WhatsApp: ${action.url}"
         is ProposedAction.PublishAviso -> "Publicar aviso: ${action.title}"

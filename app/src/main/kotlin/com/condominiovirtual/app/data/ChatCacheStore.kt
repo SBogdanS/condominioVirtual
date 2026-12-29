@@ -206,6 +206,8 @@ class FileChatCacheStore(
       CachedProposedAction(type = functionName, name = name, apartment = apartment)
     is ProposedAction.SetResidentActive ->
       CachedProposedAction(type = functionName, name = name, apartment = apartment, active = active)
+    is ProposedAction.ResetResidentCode ->
+      CachedProposedAction(type = functionName, name = name, apartment = apartment)
     is ProposedAction.SaveKnowledge ->
       CachedProposedAction(type = functionName, title = title, text = text)
     is ProposedAction.SetWhatsappUrl ->
@@ -217,6 +219,7 @@ class FileChatCacheStore(
   private fun CachedProposedAction.toDomain(): ProposedAction? = when (type) {
     "addResident" -> ProposedAction.AddResident(name, apartment)
     "setResidentActive" -> ProposedAction.SetResidentActive(name, apartment, active)
+    "resetResidentCode" -> ProposedAction.ResetResidentCode(name, apartment)
     "saveKnowledge" -> ProposedAction.SaveKnowledge(title, text)
     "setWhatsappUrl" -> ProposedAction.SetWhatsappUrl(url)
     "publishAviso" -> ProposedAction.PublishAviso(title, body)

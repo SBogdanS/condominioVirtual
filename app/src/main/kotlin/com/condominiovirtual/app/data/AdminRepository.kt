@@ -6,49 +6,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 
-object AdminInputValidator {
-  const val MAX_NAME_LENGTH = 80
-  const val MAX_APARTMENT_LENGTH = 40
-  const val MAX_TITLE_LENGTH = 120
-  const val MAX_BODY_LENGTH = 2000
-  const val MAX_KNOWLEDGE_TEXT_LENGTH = 20000
-  const val WHATSAPP_PREFIX = "https://chat.whatsapp.com/"
-
-  fun isValidName(name: String): Boolean {
-    val trimmed = name.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= MAX_NAME_LENGTH
-  }
-
-  fun isValidApartment(apartment: String): Boolean {
-    val trimmed = apartment.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= MAX_APARTMENT_LENGTH
-  }
-
-  fun isValidTitle(title: String): Boolean {
-    val trimmed = title.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= MAX_TITLE_LENGTH
-  }
-
-  fun isValidAvisoBody(body: String): Boolean {
-    val trimmed = body.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= MAX_BODY_LENGTH
-  }
-
-  fun isValidKnowledgeText(text: String): Boolean {
-    val trimmed = text.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= MAX_KNOWLEDGE_TEXT_LENGTH
-  }
-
-  fun isValidWhatsappUrl(url: String): Boolean {
-    val trimmed = url.trim()
-    return trimmed.startsWith(WHATSAPP_PREFIX) && trimmed.length > WHATSAPP_PREFIX.length
-  }
-}
-
 interface AdminRepository {
   suspend fun createResident(name: String, apartment: String): Result<String>
   suspend fun findResidents(name: String, apartment: String): Result<List<ResidentProfile>>
   suspend fun setResidentActive(code: String, active: Boolean): Result<Unit>
+  suspend fun resetResidentCode(oldCode: String, name: String, apartment: String): Result<String>
   suspend fun saveKnowledge(title: String, text: String): Result<Unit>
   suspend fun setWhatsappUrl(url: String): Result<Unit>
   suspend fun writeLog(action: String, summary: String): Result<Unit>
@@ -60,27 +22,30 @@ class FirestoreAdminRepository : AdminRepository {
   override suspend fun createResident(name: String, apartment: String): Result<String> {
     val trimmedName = name.trim()
     val trimmedApartment = apartment.trim()
-    if (!AdminInputValidator.isValidName(trimmedName)) {
+    if (trimmedName.isEmpty() || trimmedName.length > 80) {
       return Result.failure(IllegalArgumentException("Nome inválido."))
     }
-    if (!AdminInputValidator.isValidApartment(trimmedApartment)) {
+    if (trimmedApartment.isEmpty() || trimmedApartment.length > 40) {
       return Result.failure(IllegalArgumentException("Apartamento inválido."))
     }
 
     return try {
-      val code = InvitationCodeGenerator.generateUniqueCode(maxAttempts = 5) { candidate ->
-        firestore.collection("residents").document(candidate).get().await().exists()
-      } ?: return Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
-
-      val data = hashMapOf(
-        "name" to trimmedName,
-        "apartment" to trimmedApartment,
-        "active" to true,
-        "role" to "resident",
-      )
-      firestore.collection("residents").document(code).set(data).await()
-      writeLog("addResident", "Criado morador $trimmedName, $trimmedApartment")
-      Result.success(code)
+      for (attempt in 1..5) {
+        val code = InvitationCodeGenerator.generateCode(8)
+        val doc = firestore.collection("residents").document(code).get().await()
+        if (!doc.exists()) {
+          val data = hashMapOf(
+            "name" to trimmedName,
+            "apartment" to trimmedApartment,
+            "active" to true,
+            "role" to "resident",
+          )
+          firestore.collection("residents").document(code).set(data).await()
+          writeLog("addResident", "Criado morador $trimmedName, $trimmedApartment")
+          return Result.success(code)
+        }
+      }
+      Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
     } catch (e: Exception) {
       Result.failure(e)
     }
@@ -90,18 +55,18 @@ class FirestoreAdminRepository : AdminRepository {
     return try {
       val snapshot = firestore.collection("residents").get().await()
       val trimmedName = name.trim().lowercase()
-      val normalizedApartment = normalizeApartment(apartment)
+      val trimmedApartment = apartment.trim().lowercase().replace(".", "")
 
-      val matches = snapshot.documents.map { doc ->
+      val matches = snapshot.documents.mapNotNull { doc ->
         val docName = doc.getString("name") ?: ""
         val docApartment = doc.getString("apartment") ?: ""
-        val docActive = doc.getBoolean("active") ?: true
         val docRole = doc.getString("role") ?: "resident"
-        ResidentProfile(docName, docApartment, docRole, doc.id, docActive)
+        val docActive = doc.getBoolean("active") == true
+        ResidentProfile(docName, docApartment, docRole, doc.id, active = docActive)
       }.filter { res ->
+        val resAptClean = res.apartment.lowercase().replace(".", "")
         val nameMatch = trimmedName.isEmpty() || res.name.lowercase().contains(trimmedName)
-        val aptMatch = normalizedApartment.isEmpty() ||
-          normalizeApartment(res.apartment).contains(normalizedApartment)
+        val aptMatch = trimmedApartment.isEmpty() || resAptClean.contains(trimmedApartment)
         nameMatch && aptMatch
       }
       Result.success(matches)
@@ -109,9 +74,6 @@ class FirestoreAdminRepository : AdminRepository {
       Result.failure(e)
     }
   }
-
-  private fun normalizeApartment(raw: String): String =
-    raw.trim().lowercase().replace(".º", "º").replace(".ª", "ª")
 
   override suspend fun setResidentActive(code: String, active: Boolean): Result<Unit> {
     return try {
@@ -132,13 +94,57 @@ class FirestoreAdminRepository : AdminRepository {
     }
   }
 
+  override suspend fun resetResidentCode(oldCode: String, name: String, apartment: String): Result<String> {
+    val trimmedName = name.trim()
+    val trimmedApartment = apartment.trim()
+
+    return try {
+      val oldDoc = firestore.collection("residents").document(oldCode).get().await()
+      if (!oldDoc.exists()) return Result.failure(Exception("Morador não encontrado."))
+      val role = oldDoc.getString("role") ?: "resident"
+      if (role == "admin") {
+        return Result.failure(Exception("Não é possível alterar códigos de administradores."))
+      }
+
+      for (attempt in 1..5) {
+        val newCode = InvitationCodeGenerator.generateCode(8)
+        val newDoc = firestore.collection("residents").document(newCode).get().await()
+        if (!newDoc.exists()) {
+          val batch = firestore.batch()
+          val newResRef = firestore.collection("residents").document(newCode)
+          val oldResRef = firestore.collection("residents").document(oldCode)
+          val logRef = firestore.collection("adminLog").document()
+
+          batch.set(newResRef, hashMapOf(
+            "name" to trimmedName,
+            "apartment" to trimmedApartment,
+            "active" to true,
+            "role" to "resident",
+          ))
+          batch.update(oldResRef, "active", false)
+          batch.set(logRef, hashMapOf(
+            "action" to "resetResidentCode",
+            "summary" to "Gerado novo código para $trimmedName, $trimmedApartment",
+            "createdAt" to FieldValue.serverTimestamp(),
+          ))
+
+          batch.commit().await()
+          return Result.success(newCode)
+        }
+      }
+      Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
   override suspend fun saveKnowledge(title: String, text: String): Result<Unit> {
     val trimmedTitle = title.trim()
     val trimmedText = text.trim()
-    if (!AdminInputValidator.isValidTitle(trimmedTitle)) {
+    if (trimmedTitle.isEmpty() || trimmedTitle.length > 120) {
       return Result.failure(IllegalArgumentException("Título inválido."))
     }
-    if (!AdminInputValidator.isValidKnowledgeText(trimmedText)) {
+    if (trimmedText.isEmpty() || trimmedText.length > 20000) {
       return Result.failure(IllegalArgumentException("Texto inválido."))
     }
 
@@ -174,7 +180,7 @@ class FirestoreAdminRepository : AdminRepository {
 
   override suspend fun setWhatsappUrl(url: String): Result<Unit> {
     val trimmedUrl = url.trim()
-    if (!AdminInputValidator.isValidWhatsappUrl(trimmedUrl)) {
+    if (!trimmedUrl.startsWith("https://chat.whatsapp.com/")) {
       return Result.failure(IllegalArgumentException("URL inválido do WhatsApp."))
     }
     return try {
@@ -208,43 +214,38 @@ class FakeAdminRepository(
   var shouldFail: Boolean = false,
 ) : AdminRepository {
   private val _residents = mutableListOf<ResidentProfile>().apply { addAll(initialResidents) }
-  val residents: List<ResidentProfile> get() = _residents.toList()
+  val residents: List<ResidentProfile> get() = _residents
   val logs = mutableListOf<Pair<String, String>>()
   val knowledgeBase = mutableMapOf<String, String>()
   var whatsappUrl: String = ""
 
   override suspend fun createResident(name: String, apartment: String): Result<String> {
+    if (shouldFail) return Result.failure(Exception("Erro ao criar morador."))
     val trimmedName = name.trim()
     val trimmedApartment = apartment.trim()
-    if (!AdminInputValidator.isValidName(trimmedName)) {
-      return Result.failure(IllegalArgumentException("Nome inválido."))
-    }
-    if (!AdminInputValidator.isValidApartment(trimmedApartment)) {
-      return Result.failure(IllegalArgumentException("Apartamento inválido."))
-    }
-    if (shouldFail) return Result.failure(Exception("Erro ao criar morador."))
+    if (trimmedName.isEmpty() || trimmedName.length > 80) return Result.failure(IllegalArgumentException("Nome inválido."))
+    if (trimmedApartment.isEmpty() || trimmedApartment.length > 40) return Result.failure(IllegalArgumentException("Apartamento inválido."))
+
     val code = "FAKE${_residents.size + 1}"
-    val profile = ResidentProfile(trimmedName, trimmedApartment, role = "resident", code = code)
+    val profile = ResidentProfile(trimmedName, trimmedApartment, role = "resident", code = code, active = true)
     _residents.add(profile)
     writeLog("addResident", "Criado morador $trimmedName, $trimmedApartment")
     return Result.success(code)
   }
 
   override suspend fun findResidents(name: String, apartment: String): Result<List<ResidentProfile>> {
-    if (shouldFail) return Result.failure(Exception("Erro ao procurar morador."))
     val trimmedName = name.trim().lowercase()
-    val normalizedApartment = apartment.trim().lowercase().replace(".º", "º").replace(".ª", "ª")
+    val trimmedApartment = apartment.trim().lowercase().replace(".", "")
     val matches = _residents.filter { res ->
+      val resAptClean = res.apartment.lowercase().replace(".", "")
       val nMatch = trimmedName.isEmpty() || res.name.lowercase().contains(trimmedName)
-      val resApt = res.apartment.trim().lowercase().replace(".º", "º").replace(".ª", "ª")
-      val aMatch = normalizedApartment.isEmpty() || resApt.contains(normalizedApartment)
+      val aMatch = trimmedApartment.isEmpty() || resAptClean.contains(trimmedApartment)
       nMatch && aMatch
     }
     return Result.success(matches)
   }
 
   override suspend fun setResidentActive(code: String, active: Boolean): Result<Unit> {
-    if (shouldFail) return Result.failure(Exception("Erro ao atualizar morador."))
     val index = _residents.indexOfFirst { it.code == code }
     if (index == -1) return Result.failure(Exception("Morador não encontrado."))
     val current = _residents[index]
@@ -257,16 +258,29 @@ class FakeAdminRepository(
     return Result.success(Unit)
   }
 
+  override suspend fun resetResidentCode(oldCode: String, name: String, apartment: String): Result<String> {
+    if (shouldFail) return Result.failure(Exception("Erro ao redefinir código."))
+    val index = _residents.indexOfFirst { it.code == oldCode }
+    if (index == -1) return Result.failure(Exception("Morador não encontrado."))
+    val current = _residents[index]
+    if (current.role == "admin") {
+      return Result.failure(Exception("Não é possível alterar códigos de administradores."))
+    }
+    val newCode = "NEWFAKE${_residents.size + 1}"
+    _residents[index] = current.copy(active = false)
+    val newProfile = current.copy(code = newCode, active = true)
+    _residents.add(newProfile)
+    writeLog("resetResidentCode", "Gerado novo código para ${name.trim()}, ${apartment.trim()}")
+    return Result.success(newCode)
+  }
+
   override suspend fun saveKnowledge(title: String, text: String): Result<Unit> {
+    if (shouldFail) return Result.failure(Exception("Erro ao guardar."))
     val trimmedTitle = title.trim()
     val trimmedText = text.trim()
-    if (!AdminInputValidator.isValidTitle(trimmedTitle)) {
-      return Result.failure(IllegalArgumentException("Título inválido."))
-    }
-    if (!AdminInputValidator.isValidKnowledgeText(trimmedText)) {
-      return Result.failure(IllegalArgumentException("Texto inválido."))
-    }
-    if (shouldFail) return Result.failure(Exception("Erro ao guardar."))
+    if (trimmedTitle.isEmpty() || trimmedTitle.length > 120) return Result.failure(IllegalArgumentException("Título inválido."))
+    if (trimmedText.isEmpty() || trimmedText.length > 20000) return Result.failure(IllegalArgumentException("Texto inválido."))
+
     knowledgeBase[trimmedTitle] = trimmedText
     writeLog("saveKnowledge", "Guardado documento na base de conhecimento: $trimmedTitle")
     return Result.success(Unit)
@@ -274,10 +288,9 @@ class FakeAdminRepository(
 
   override suspend fun setWhatsappUrl(url: String): Result<Unit> {
     val trimmedUrl = url.trim()
-    if (!AdminInputValidator.isValidWhatsappUrl(trimmedUrl)) {
+    if (!trimmedUrl.startsWith("https://chat.whatsapp.com/")) {
       return Result.failure(IllegalArgumentException("URL inválido."))
     }
-    if (shouldFail) return Result.failure(Exception("Erro ao atualizar ligação."))
     whatsappUrl = trimmedUrl
     writeLog("setWhatsappUrl", "Atualizada ligação do WhatsApp")
     return Result.success(Unit)

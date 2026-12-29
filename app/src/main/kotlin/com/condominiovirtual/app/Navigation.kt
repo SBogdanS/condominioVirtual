@@ -1,5 +1,10 @@
 package com.condominiovirtual.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -11,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -21,6 +28,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.condominiovirtual.app.data.AuthRepository
 import com.condominiovirtual.app.data.AuthState
 import com.condominiovirtual.app.data.CondominioRepository
+import com.condominiovirtual.app.data.UnreadBadgeStore
+import com.condominiovirtual.app.notification.NotificationScheduler
 import com.condominiovirtual.app.ui.admin.AdminChatScreen
 import com.condominiovirtual.app.ui.avisos.AvisosScreen
 import com.condominiovirtual.app.ui.chat.AssistantChatScreen
@@ -34,9 +43,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainNavigation(
   authRepository: AuthRepository = CondominioRepository.authRepository,
+  initialNavigateTo: String? = null,
 ) {
   val authState by authRepository.authState.collectAsStateWithLifecycle()
   val coroutineScope = rememberCoroutineScope()
+  val context = LocalContext.current
 
   LaunchedEffect(Unit) {
     authRepository.checkAutoLogin()
@@ -82,40 +93,23 @@ fun MainNavigation(
 
           entry<HomeRoute> {
             HomeScreen(
-              onOpenAssistant = {
-                backStack.add(AssistantChatRoute)
-              },
-              onOpenAvisos = {
-                backStack.add(AvisosRoute)
-              },
-              onOpenOcorrencias = {
-                backStack.add(OcorrenciasRoute)
-              },
-              onOpenAdmin = {
-                backStack.add(AdminRoute)
-              },
+              onOpenAssistant = { backStack.add(AssistantChatRoute) },
+              onOpenAvisos = { backStack.add(AvisosRoute) },
+              onOpenOcorrencias = { backStack.add(OcorrenciasRoute) },
+              onOpenAdmin = { backStack.add(AdminRoute) },
               onLogout = {
-                coroutineScope.launch {
-                  authRepository.logout()
-                }
+                NotificationScheduler.onUserLoggedOut(context)
+                coroutineScope.launch { authRepository.logout() }
               },
             )
           }
 
           entry<AssistantChatRoute> {
-            AssistantChatScreen(
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
-            )
+            AssistantChatScreen(onBackClick = { backStack.removeLastOrNull() })
           }
 
           entry<AvisosRoute> {
-            AvisosScreen(
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
-            )
+            AvisosScreen(onBackClick = { backStack.removeLastOrNull() })
           }
 
           entry<OcorrenciasRoute> {
@@ -142,18 +136,34 @@ fun MainNavigation(
           }
 
           entry<AdminRoute> {
-            AdminChatScreen(
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
-            )
+            AdminChatScreen(onBackClick = { backStack.removeLastOrNull() })
           }
         },
       )
     }
 
     is AuthState.LoggedIn -> {
+      val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+      ) {}
+
+      LaunchedEffect(state.profile.code) {
+        NotificationScheduler.onUserLoggedIn(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+          }
+        }
+      }
+
       val backStack = rememberNavBackStack(HomeRoute)
+      LaunchedEffect(initialNavigateTo) {
+        when (initialNavigateTo) {
+          "avisos" -> backStack.add(AvisosRoute)
+          "ocorrencias" -> backStack.add(OcorrenciasRoute)
+        }
+      }
+
       val entryDecorators = listOf<NavEntryDecorator<Any>>(
         rememberSaveableStateHolderNavEntryDecorator(),
         rememberViewModelStoreNavEntryDecorator(),
@@ -176,22 +186,13 @@ fun MainNavigation(
           entry<HomeRoute> {
             HomeScreen(
               resident = state.profile,
-              onOpenAssistant = {
-                backStack.add(AssistantChatRoute)
-              },
-              onOpenAvisos = {
-                backStack.add(AvisosRoute)
-              },
-              onOpenOcorrencias = {
-                backStack.add(OcorrenciasRoute)
-              },
-              onOpenAdmin = {
-                backStack.add(AdminRoute)
-              },
+              onOpenAssistant = { backStack.add(AssistantChatRoute) },
+              onOpenAvisos = { backStack.add(AvisosRoute) },
+              onOpenOcorrencias = { backStack.add(OcorrenciasRoute) },
+              onOpenAdmin = { backStack.add(AdminRoute) },
               onLogout = {
-                coroutineScope.launch {
-                  authRepository.logout()
-                }
+                NotificationScheduler.onUserLoggedOut(context)
+                coroutineScope.launch { authRepository.logout() }
               },
             )
           }
@@ -199,25 +200,24 @@ fun MainNavigation(
           entry<AssistantChatRoute> {
             AssistantChatScreen(
               resident = state.profile,
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
+              onBackClick = { backStack.removeLastOrNull() },
             )
           }
 
           entry<AvisosRoute> {
             AvisosScreen(
               resident = state.profile,
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
+              onBackClick = { backStack.removeLastOrNull() },
             )
           }
 
           entry<OcorrenciasRoute> {
             OcorrenciasListScreen(
               resident = state.profile,
-              onBackClick = { backStack.removeLastOrNull() },
+              onBackClick = {
+                UnreadBadgeStore.markOcorrenciasOpened(context, state.profile.code)
+                backStack.removeLastOrNull()
+              },
               onOpenNewOcorrencia = { backStack.add(NewOcorrenciaRoute) },
               onOpenOcorrenciaDetail = { id -> backStack.add(OcorrenciaDetailRoute(id)) },
             )
@@ -243,9 +243,7 @@ fun MainNavigation(
           entry<AdminRoute> {
             AdminChatScreen(
               resident = state.profile,
-              onBackClick = {
-                backStack.removeLastOrNull()
-              },
+              onBackClick = { backStack.removeLastOrNull() },
             )
           }
         },

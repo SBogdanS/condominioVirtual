@@ -9,33 +9,54 @@ import org.junit.Test
 class AdminRepositoryTest {
 
   @Test
-  fun inputValidator_enforcesBoundariesAndEmptyValues() {
-    assertFalse(AdminInputValidator.isValidName(""))
-    assertFalse(AdminInputValidator.isValidName("   "))
-    assertTrue(AdminInputValidator.isValidName("A".repeat(80)))
-    assertFalse(AdminInputValidator.isValidName("A".repeat(81)))
+  fun createResident_validatesNameAndApartmentLimits() = runTest {
+    val repo = FakeAdminRepository()
 
-    assertFalse(AdminInputValidator.isValidApartment(""))
-    assertFalse(AdminInputValidator.isValidApartment("   "))
-    assertTrue(AdminInputValidator.isValidApartment("B".repeat(40)))
-    assertFalse(AdminInputValidator.isValidApartment("B".repeat(41)))
+    val emptyName = repo.createResident("", "1.º Dto")
+    assertTrue(emptyName.isFailure)
 
-    assertFalse(AdminInputValidator.isValidTitle(""))
-    assertTrue(AdminInputValidator.isValidTitle("T".repeat(120)))
-    assertFalse(AdminInputValidator.isValidTitle("T".repeat(121)))
+    val longName = repo.createResident("A".repeat(81), "1.º Dto")
+    assertTrue(longName.isFailure)
 
-    assertFalse(AdminInputValidator.isValidAvisoBody(""))
-    assertTrue(AdminInputValidator.isValidAvisoBody("M".repeat(2000)))
-    assertFalse(AdminInputValidator.isValidAvisoBody("M".repeat(2001)))
+    val emptyApt = repo.createResident("Maria", "")
+    assertTrue(emptyApt.isFailure)
 
-    assertFalse(AdminInputValidator.isValidKnowledgeText(""))
-    assertTrue(AdminInputValidator.isValidKnowledgeText("K".repeat(20000)))
-    assertFalse(AdminInputValidator.isValidKnowledgeText("K".repeat(20001)))
+    val longApt = repo.createResident("Maria", "B".repeat(41))
+    assertTrue(longApt.isFailure)
 
-    assertFalse(AdminInputValidator.isValidWhatsappUrl(""))
-    assertFalse(AdminInputValidator.isValidWhatsappUrl("https://chat.whatsapp.com/"))
-    assertFalse(AdminInputValidator.isValidWhatsappUrl("https://example.com/group"))
-    assertTrue(AdminInputValidator.isValidWhatsappUrl("https://chat.whatsapp.com/AbCdEf123"))
+    val valid = repo.createResident("Maria Silva", "2.º Esq.")
+    assertTrue(valid.isSuccess)
+  }
+
+  @Test
+  fun saveKnowledge_validatesTitleAndTextLimits() = runTest {
+    val repo = FakeAdminRepository()
+
+    val emptyTitle = repo.saveKnowledge("", "Texto")
+    assertTrue(emptyTitle.isFailure)
+
+    val longTitle = repo.saveKnowledge("T".repeat(121), "Texto")
+    assertTrue(longTitle.isFailure)
+
+    val emptyText = repo.saveKnowledge("Título", "")
+    assertTrue(emptyText.isFailure)
+
+    val longText = repo.saveKnowledge("Título", "T".repeat(20001))
+    assertTrue(longText.isFailure)
+
+    val valid = repo.saveKnowledge("Regulamento", "Regra 1.")
+    assertTrue(valid.isSuccess)
+  }
+
+  @Test
+  fun setWhatsappUrl_validatesUrlPrefix() = runTest {
+    val repo = FakeAdminRepository()
+
+    val invalidPrefix = repo.setWhatsappUrl("https://example.com/chat")
+    assertTrue(invalidPrefix.isFailure)
+
+    val valid = repo.setWhatsappUrl("https://chat.whatsapp.com/AbCdEf123")
+    assertTrue(valid.isSuccess)
   }
 
   @Test
@@ -75,6 +96,27 @@ class AdminRepositoryTest {
     val adminDisable = repo.setResidentActive("ADMIN1", false)
     assertTrue(adminDisable.isFailure)
     assertTrue(repo.residents.first { it.code == "ADMIN1" }.active)
+  }
+
+  @Test
+  fun resetResidentCode_createsNewCodeAndDeactivatesOld() = runTest {
+    val repo = FakeAdminRepository(
+      initialResidents = listOf(
+        ResidentProfile("Maria Silva", "2.º Esq.", code = "OLDCODE1", active = true),
+      ),
+    )
+
+    val result = repo.resetResidentCode("OLDCODE1", "Maria Silva", "2.º Esq.")
+    assertTrue(result.isSuccess)
+    val newCode = result.getOrThrow()
+    assertTrue(newCode.startsWith("NEWFAKE"))
+
+    val oldProfile = repo.residents.first { it.code == "OLDCODE1" }
+    assertFalse(oldProfile.active)
+
+    val newProfile = repo.residents.first { it.code == newCode }
+    assertTrue(newProfile.active)
+    assertEquals("Maria Silva", newProfile.name)
   }
 
   @Test

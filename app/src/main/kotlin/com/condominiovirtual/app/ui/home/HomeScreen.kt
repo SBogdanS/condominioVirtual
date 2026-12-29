@@ -49,15 +49,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.condominiovirtual.app.data.AvisosFeedState
-import com.condominiovirtual.app.data.AvisosRepository
 import com.condominiovirtual.app.data.ConfigRepository
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.ResidentProfile
+import com.condominiovirtual.app.data.UnreadBadgeStore
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,28 +69,45 @@ fun HomeScreen(
   onOpenAdmin: () -> Unit = {},
   resident: ResidentProfile = CondominioRepository.defaultResident,
   configRepository: ConfigRepository = CondominioRepository.configRepository,
-  avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   var showWhatsAppDialog by remember { mutableStateOf(false) }
   var whatsappDialogMessage by remember { mutableStateOf("") }
   var isCheckingWhatsApp by remember { mutableStateOf(false) }
-  var unreadAvisosCount by remember { mutableIntStateOf(0) }
 
-  LaunchedEffect(avisosRepository, resident.code) {
-    avisosRepository.getAvisosFeed().collect { feed ->
-      unreadAvisosCount = if (feed is AvisosFeedState.Success) {
-        feed.avisos.count { !it.isReadBy(resident.code) }
-      } else {
-        0
-      }
+  var unreadOcorrenciasCount by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(resident.code, resident.isAdmin) {
+    val firestore = FirebaseFirestore.getInstance()
+    if (resident.isAdmin) {
+      firestore.collection("ocorrencias")
+        .whereEqualTo("status", "recebida")
+        .addSnapshotListener { snapshot, error ->
+          if (error == null && snapshot != null) {
+            unreadOcorrenciasCount = snapshot.size()
+          }
+        }
+    } else {
+      val lastOpened = UnreadBadgeStore.getLastOpenedTimestamp(context, resident.code)
+      firestore.collection("ocorrencias")
+        .whereEqualTo("residentCode", resident.code)
+        .addSnapshotListener { snapshot, error ->
+          if (error == null && snapshot != null) {
+            val count = snapshot.documents.count { doc ->
+              val updated = doc.getTimestamp("updatedAt")?.toDate()?.time
+                ?: doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+              updated > lastOpened
+            }
+            unreadOcorrenciasCount = count
+          }
+        }
     }
   }
 
   HomeScreenContent(
     resident = resident,
-    unreadAvisosCount = unreadAvisosCount,
+    unreadOcorrenciasCount = unreadOcorrenciasCount,
     onOpenAssistant = onOpenAssistant,
     onOpenAvisos = onOpenAvisos,
     onOpenOcorrencias = onOpenOcorrencias,
@@ -167,13 +183,13 @@ fun HomeScreen(
 @Composable
 internal fun HomeScreenContent(
   resident: ResidentProfile,
+  unreadOcorrenciasCount: Int = 0,
   onOpenAssistant: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenOcorrencias: () -> Unit,
   onOpenAdmin: () -> Unit,
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
-  unreadAvisosCount: Int = 0,
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
@@ -277,47 +293,31 @@ internal fun HomeScreenContent(
           onClick = onOpenWhatsApp,
         )
 
-        val hasUnreadAvisos = unreadAvisosCount > 0
         HomeInteractiveCard(
           title = "Avisos",
-          subtitle = when (unreadAvisosCount) {
-            0 -> "Consultar avisos do condomínio"
-            1 -> "1 aviso novo por ler"
-            else -> "$unreadAvisosCount avisos novos por ler"
-          },
+          subtitle = "Consultar avisos do condomínio",
           leadingIcon = Icons.Filled.Campaign,
-          leadingContainerColor = if (hasUnreadAvisos) {
-            MaterialTheme.colorScheme.error
-          } else {
-            MaterialTheme.colorScheme.tertiaryContainer
-          },
-          leadingContentColor = if (hasUnreadAvisos) {
-            MaterialTheme.colorScheme.onError
-          } else {
-            MaterialTheme.colorScheme.onTertiaryContainer
-          },
+          leadingContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+          leadingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
           trailingIcon = Icons.Rounded.ChevronRight,
-          cardContainerColor = if (hasUnreadAvisos) {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-          } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-          },
-          cardBorderColor = if (hasUnreadAvisos) {
-            MaterialTheme.colorScheme.error
-          } else {
-            MaterialTheme.colorScheme.outlineVariant
-          },
-          badgeCount = unreadAvisosCount,
           onClick = onOpenAvisos,
         )
 
+        val hasUnreadOcorrencias = unreadOcorrenciasCount > 0
         HomeInteractiveCard(
           title = "Ocorrências",
-          subtitle = "Comunicar um problema no condomínio",
+          subtitle = when {
+            unreadOcorrenciasCount == 0 -> "Comunicar um problema no condomínio"
+            resident.isAdmin && unreadOcorrenciasCount == 1 -> "1 ocorrência nova recebida"
+            resident.isAdmin -> "$unreadOcorrenciasCount ocorrências novas recebidas"
+            unreadOcorrenciasCount == 1 -> "1 ocorrência com atualização"
+            else -> "$unreadOcorrenciasCount ocorrências com atualizações"
+          },
           leadingIcon = Icons.Filled.Build,
-          leadingContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-          leadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          leadingContainerColor = if (hasUnreadOcorrencias) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHigh,
+          leadingContentColor = if (hasUnreadOcorrencias) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
           trailingIcon = Icons.Rounded.ChevronRight,
+          badgeCount = unreadOcorrenciasCount,
           onClick = onOpenOcorrencias,
         )
 
@@ -345,11 +345,9 @@ private fun HomeInteractiveCard(
   leadingContainerColor: Color,
   leadingContentColor: Color,
   trailingIcon: ImageVector,
+  badgeCount: Int = 0,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  cardContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
-  cardBorderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-  badgeCount: Int = 0,
 ) {
   Surface(
     onClick = onClick,
@@ -357,8 +355,8 @@ private fun HomeInteractiveCard(
       .fillMaxWidth()
       .heightIn(min = 112.dp),
     shape = RoundedCornerShape(24.dp),
-    color = cardContainerColor,
-    border = BorderStroke(if (badgeCount > 0) 1.5.dp else 1.dp, cardBorderColor),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Row(
       modifier = Modifier
@@ -386,42 +384,40 @@ private fun HomeInteractiveCard(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          if (badgeCount > 0) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.error,
+            ) {
+              Text(
+                text = badgeCount.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onError,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
+        }
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodyMedium,
-          color = if (badgeCount > 0) {
-            MaterialTheme.colorScheme.error
-          } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-          },
-          fontWeight = if (badgeCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-      }
-
-      if (badgeCount > 0) {
-        Surface(
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.error,
-        ) {
-          Text(
-            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onError,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
-        }
       }
 
       Icon(
         imageVector = trailingIcon,
         contentDescription = null,
-        tint = if (badgeCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(28.dp),
       )
     }
