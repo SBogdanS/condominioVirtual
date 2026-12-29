@@ -43,6 +43,9 @@ sealed interface ProposedAction {
   data class ResetResidentCode(val name: String, val apartment: String) : ProposedAction {
     override val functionName: String get() = "resetResidentCode"
   }
+  data class UnbindDevice(val name: String, val apartment: String) : ProposedAction {
+    override val functionName: String get() = "unbindDevice"
+  }
   data class SaveKnowledge(val title: String, val text: String) : ProposedAction {
     override val functionName: String get() = "saveKnowledge"
   }
@@ -73,7 +76,7 @@ object AdminSystemInstructionBuilder {
       A tua função é ajudar o administrador a consultar e gerir os dados do prédio através das ferramentas disponibilizadas.
 
       FERRAMENTAS DE LEITURA (executadas automaticamente, sem pedir confirmação):
-      - listResidents(query?): lista moradores (nome, apartamento, ativo, função). Nunca devolve códigos de convite.
+      - listResidents(query?): lista moradores (nome, apartamento, ativo, função, vinculado). Nunca devolve códigos de convite nem hashes de dispositivo.
       - listKnowledge: lê todos os documentos existentes na base de conhecimento do condomínio.
       - listAvisos: lê os avisos mais recentes publicados.
       - listOcorrencias: lê as ocorrências mais recentes comunicadas pelos moradores.
@@ -84,6 +87,7 @@ object AdminSystemInstructionBuilder {
       - addResident(name, apartment)
       - setResidentActive(name, apartment, active)
       - resetResidentCode(name, apartment)
+      - unbindDevice(name, apartment) — liberta o telemóvel vinculado de um morador (nunca aplicar a administradores)
       - saveKnowledge(title, text)
       - setWhatsappUrl(url)
       - publishAviso(title, body)
@@ -204,7 +208,7 @@ class FirebaseAdminAgentRepository(
 
   private val listResidentsFunction = FunctionDeclaration(
     name = "listResidents",
-    description = "Lê a lista de moradores do condomínio (nome, apartamento, estado ativo e função), sem códigos de convite.",
+    description = "Lê a lista de moradores do condomínio (nome, apartamento, estado ativo, função e se o código está vinculado a um telemóvel), sem códigos de convite nem hashes.",
     parameters = mapOf(
       "query" to Schema.string("Filtro opcional por nome ou apartamento"),
     ),
@@ -262,7 +266,16 @@ class FirebaseAdminAgentRepository(
 
   private val resetResidentCodeFunction = FunctionDeclaration(
     name = "resetResidentCode",
-    description = "Gera um novo código de convite para o morador e desativa o código antigo.",
+    description = "Gera um novo código de convite sem vinculação para o morador e elimina o registo com o código antigo.",
+    parameters = mapOf(
+      "name" to Schema.string("Nome do morador"),
+      "apartment" to Schema.string("Apartamento do morador"),
+    ),
+  )
+
+  private val unbindDeviceFunction = FunctionDeclaration(
+    name = "unbindDevice",
+    description = "Liberta a vinculação de telemóvel de um morador para que possa entrar com o mesmo código noutro telemóvel. Não aplicar a administradores.",
     parameters = mapOf(
       "name" to Schema.string("Nome do morador"),
       "apartment" to Schema.string("Apartamento do morador"),
@@ -365,6 +378,7 @@ class FirebaseAdminAgentRepository(
         addResidentFunction,
         setResidentActiveFunction,
         resetResidentCodeFunction,
+        unbindDeviceFunction,
         saveKnowledgeFunction,
         setWhatsappUrlFunction,
         publishAvisoFunction,
@@ -573,6 +587,11 @@ class FirebaseAdminAgentRepository(
         val resName = getString("name")
         val apt = getString("apartment")
         if (resName.isNotEmpty() && apt.isNotEmpty()) ProposedAction.ResetResidentCode(resName, apt) else null
+      }
+      "unbindDevice" -> {
+        val resName = getString("name")
+        val apt = getString("apartment")
+        if (resName.isNotEmpty() && apt.isNotEmpty()) ProposedAction.UnbindDevice(resName, apt) else null
       }
       "saveKnowledge" -> {
         val title = getString("title")

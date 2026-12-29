@@ -434,6 +434,7 @@ private fun ConfirmationActionCard(
         is ProposedAction.AddResident -> "Criar morador: ${action.name}, ${action.apartment}"
         is ProposedAction.SetResidentActive -> "${if (action.active) "Ativar" else "Desativar"} morador: ${action.name}, ${action.apartment}"
         is ProposedAction.ResetResidentCode -> "Gerar novo código para ${action.name}, ${action.apartment}. O registo com o código antigo será eliminado automaticamente."
+        is ProposedAction.UnbindDevice -> "Libertar o telemóvel de ${action.name}, ${action.apartment}? O telemóvel atual perderá o acesso."
         is ProposedAction.SaveKnowledge -> "Guardar documento: ${action.title}"
         is ProposedAction.SetWhatsappUrl -> "Atualizar ligação do WhatsApp: ${action.url}"
         is ProposedAction.PublishAviso -> "Publicar aviso: ${action.title}"

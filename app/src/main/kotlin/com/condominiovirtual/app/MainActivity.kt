@@ -15,7 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.FileChatCacheStore
+import com.condominiovirtual.app.data.FirebaseAuthRepository
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
+import com.condominiovirtual.app.util.AndroidDeviceIdProvider
+import com.condominiovirtual.app.util.SharedPrefsSessionCacheStore
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -27,6 +30,10 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     CondominioRepository.chatCacheStore = FileChatCacheStore(applicationContext)
+    CondominioRepository.authRepository = FirebaseAuthRepository(
+      deviceIdProvider = AndroidDeviceIdProvider(applicationContext),
+      sessionCacheStore = SharedPrefsSessionCacheStore(applicationContext),
+    )
     navigateToState.value = intent?.getStringExtra("navigate_to")
 
     try {

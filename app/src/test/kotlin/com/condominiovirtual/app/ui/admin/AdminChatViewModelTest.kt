@@ -160,6 +160,50 @@ class AdminChatViewModelTest {
   }
 
   @Test
+  fun confirmAction_unbindDevice_handlesOkAmbiguousNotFoundAndAdminGuard() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin", code = "ADMIN1", bound = true)
+    val r1 = ResidentProfile(name = "Maria Silva", apartment = "2.º Esq.", code = "CODE1", active = true, bound = true)
+    val r2 = ResidentProfile(name = "Maria Santos", apartment = "2.º Esq.", code = "CODE2", active = true, bound = true)
+    val adminRepo = FakeAdminRepository(
+      initialResidents = listOf(admin, r1, r2),
+      initialBoundCodes = setOf("ADMIN1", "CODE1", "CODE2"),
+    )
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = FakeAdminAgentRepository(),
+      avisosRepository = FakeAvisosRepository(),
+    )
+
+    // Ambiguous
+    viewModel.confirmAction("u1", ProposedAction.UnbindDevice("Maria", "2.º Esq."))
+    advanceUntilIdle()
+    assertNotNull(viewModel.uiState.value.ambiguousNotice)
+    assertTrue("CODE1" in adminRepo.boundCodes)
+    viewModel.dismissAmbiguousNotice()
+
+    // Not found
+    viewModel.confirmAction("u2", ProposedAction.UnbindDevice("Inexistente", "9.º"))
+    advanceUntilIdle()
+    assertEquals("Morador não encontrado.", viewModel.uiState.value.ambiguousNotice)
+    viewModel.dismissAmbiguousNotice()
+
+    // Blocked for admin
+    viewModel.confirmAction("u3", ProposedAction.UnbindDevice("Admin", "0.º"))
+    advanceUntilIdle()
+    assertEquals("Não é possível libertar o telemóvel de administradores.", viewModel.uiState.value.ambiguousNotice)
+    assertTrue("ADMIN1" in adminRepo.boundCodes)
+    viewModel.dismissAmbiguousNotice()
+
+    // Success for resident
+    viewModel.confirmAction("u4", ProposedAction.UnbindDevice("Maria Silva", "2.º Esq."))
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.ambiguousNotice)
+    assertFalse("CODE1" in adminRepo.boundCodes)
+    assertEquals("unbindDevice", adminRepo.logs.last().first)
+  }
+
+  @Test
   fun confirmAction_setResidentActive_updatesActiveAndHandlesNotFoundAndAmbiguous() = runTest {
     val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin", code = "ADMIN1")
     val resident1 = ResidentProfile(name = "João Silva", apartment = "3.º Direito", code = "CODE1", active = true)

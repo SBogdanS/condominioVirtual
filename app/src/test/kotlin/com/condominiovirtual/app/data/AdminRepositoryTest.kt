@@ -102,8 +102,9 @@ class AdminRepositoryTest {
   fun resetResidentCode_createsNewCodeAndDeletesOld() = runTest {
     val repo = FakeAdminRepository(
       initialResidents = listOf(
-        ResidentProfile("Maria Silva", "2.º Esq.", code = "OLDCODE1", active = true),
+        ResidentProfile("Maria Silva", "2.º Esq.", code = "OLDCODE1", active = true, bound = true),
       ),
+      initialBoundCodes = setOf("OLDCODE1"),
     )
 
     val result = repo.resetResidentCode("OLDCODE1", "Maria Silva", "2.º Esq.")
@@ -112,10 +113,37 @@ class AdminRepositoryTest {
     assertTrue(newCode.startsWith("NEWFAKE"))
 
     assertTrue(repo.residents.none { it.code == "OLDCODE1" })
+    assertFalse("OLDCODE1" in repo.boundCodes)
+    assertFalse(newCode in repo.boundCodes)
 
     val newProfile = repo.residents.first { it.code == newCode }
     assertTrue(newProfile.active)
+    assertFalse(newProfile.bound)
     assertEquals("Maria Silva", newProfile.name)
+  }
+
+  @Test
+  fun unbindDevice_removesBindingLogsWithoutCodeAndBlocksAdmin() = runTest {
+    val repo = FakeAdminRepository(
+      initialResidents = listOf(
+        ResidentProfile("Maria Silva", "2.º Esq.", code = "CODE1", active = true, bound = true),
+        ResidentProfile("Admin", "0.º", role = "admin", code = "ADMIN1", active = true, bound = true),
+      ),
+      initialBoundCodes = setOf("CODE1", "ADMIN1"),
+    )
+
+    val unbindRes = repo.unbindDevice("CODE1")
+    assertTrue(unbindRes.isSuccess)
+    assertFalse("CODE1" in repo.boundCodes)
+    assertFalse(repo.residents.first { it.code == "CODE1" }.bound)
+    val (action, summary) = repo.logs.last()
+    assertEquals("unbindDevice", action)
+    assertTrue(summary.contains("Maria Silva"))
+    assertFalse(summary.contains("CODE1"))
+
+    val unbindAdmin = repo.unbindDevice("ADMIN1")
+    assertTrue(unbindAdmin.isFailure)
+    assertTrue("ADMIN1" in repo.boundCodes)
   }
 
   @Test

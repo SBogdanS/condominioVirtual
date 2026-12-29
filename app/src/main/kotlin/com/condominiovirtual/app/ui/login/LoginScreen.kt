@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -53,14 +54,23 @@ import com.condominiovirtual.app.ui.theme.MonoLargeTextStyle
 fun LoginScreen(
   onLoginSuccess: () -> Unit,
   modifier: Modifier = Modifier,
+  sessionNotice: String? = null,
+  onDismissSessionNotice: () -> Unit = {},
   viewModel: LoginViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
   LoginScreenContent(
     uiState = uiState,
-    onInvitationCodeChange = viewModel::onInvitationCodeChange,
-    onLoginClick = { viewModel.onLoginClick(onLoginSuccess) },
+    sessionNotice = sessionNotice,
+    onInvitationCodeChange = { input ->
+      if (sessionNotice != null) onDismissSessionNotice()
+      viewModel.onInvitationCodeChange(input)
+    },
+    onLoginClick = {
+      if (sessionNotice != null) onDismissSessionNotice()
+      viewModel.onLoginClick(onLoginSuccess)
+    },
     modifier = modifier,
   )
 }
@@ -71,6 +81,7 @@ internal fun LoginScreenContent(
   onInvitationCodeChange: (String) -> Unit,
   onLoginClick: () -> Unit,
   modifier: Modifier = Modifier,
+  sessionNotice: String? = null,
 ) {
   val scrollState = rememberScrollState()
 
@@ -146,6 +157,23 @@ internal fun LoginScreenContent(
             .padding(24.dp),
           verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+          if (!sessionNotice.isNullOrBlank()) {
+            Surface(
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("session_ended_banner"),
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+              Text(
+                text = sessionNotice,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              )
+            }
+          }
+
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = "Código de convite",

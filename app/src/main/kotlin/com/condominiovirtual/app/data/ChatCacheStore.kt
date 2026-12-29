@@ -208,6 +208,8 @@ class FileChatCacheStore(
       CachedProposedAction(type = functionName, name = name, apartment = apartment, active = active)
     is ProposedAction.ResetResidentCode ->
       CachedProposedAction(type = functionName, name = name, apartment = apartment)
+    is ProposedAction.UnbindDevice ->
+      CachedProposedAction(type = functionName, name = name, apartment = apartment)
     is ProposedAction.SaveKnowledge ->
       CachedProposedAction(type = functionName, title = title, text = text)
     is ProposedAction.SetWhatsappUrl ->
@@ -220,6 +222,7 @@ class FileChatCacheStore(
     "addResident" -> ProposedAction.AddResident(name, apartment)
     "setResidentActive" -> ProposedAction.SetResidentActive(name, apartment, active)
     "resetResidentCode" -> ProposedAction.ResetResidentCode(name, apartment)
+    "unbindDevice" -> ProposedAction.UnbindDevice(name, apartment)
     "saveKnowledge" -> ProposedAction.SaveKnowledge(title, text)
     "setWhatsappUrl" -> ProposedAction.SetWhatsappUrl(url)
     "publishAviso" -> ProposedAction.PublishAviso(title, body)

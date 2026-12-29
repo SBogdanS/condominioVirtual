@@ -46,11 +46,18 @@ fun MainNavigation(
   initialNavigateTo: String? = null,
 ) {
   val authState by authRepository.authState.collectAsStateWithLifecycle()
+  val sessionNotice by authRepository.sessionNotice.collectAsStateWithLifecycle()
   val coroutineScope = rememberCoroutineScope()
   val context = LocalContext.current
 
   LaunchedEffect(Unit) {
     authRepository.checkAutoLogin()
+  }
+
+  LaunchedEffect(sessionNotice) {
+    if (sessionNotice != null) {
+      NotificationScheduler.onUserLoggedOut(context)
+    }
   }
 
   when (val state = authState) {
@@ -84,6 +91,8 @@ fun MainNavigation(
         entryProvider = entryProvider {
           entry<LoginRoute> {
             LoginScreen(
+              sessionNotice = sessionNotice,
+              onDismissSessionNotice = authRepository::clearSessionNotice,
               onLoginSuccess = {
                 backStack.clear()
                 backStack.add(HomeRoute)

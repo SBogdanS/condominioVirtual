@@ -7,6 +7,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -48,14 +51,26 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
       val filter = query.trim().lowercase()
       val normalizedFilter = normalizeApartment(query)
 
-      val residents = snapshot.documents.map { doc ->
-        ResidentProfile(
-          name = doc.getString("name") ?: "",
-          apartment = doc.getString("apartment") ?: "",
-          role = doc.getString("role") ?: "resident",
-          code = "", // Never expose invitation codes to the LLM
-          active = doc.getBoolean("active") ?: true,
-        )
+      val residents = coroutineScope {
+        snapshot.documents.map { doc ->
+          async {
+            val isBound = try {
+              firestore.collection("bindings").document(doc.id).get().await().exists()
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              false
+            }
+            ResidentProfile(
+              name = doc.getString("name") ?: "",
+              apartment = doc.getString("apartment") ?: "",
+              role = doc.getString("role") ?: "resident",
+              code = "", // Never expose invitation codes to the LLM
+              active = doc.getBoolean("active") ?: true,
+              bound = isBound, // Never expose deviceHash to the LLM
+            )
+          }
+        }.awaitAll()
       }.filter { resident ->
         if (filter.isEmpty()) true
         else {
@@ -224,6 +239,7 @@ object AdminReadToolFormatter {
             put("apartment", r.apartment)
             put("active", r.active)
             put("role", r.role)
+            put("vinculado", r.bound)
           }
         )
       }
@@ -334,6 +350,7 @@ class FakeAdminDatabaseReader(
   var ocorrencias: List<Ocorrencia> = emptyList(),
   var config: AdminConfigSnapshot = AdminConfigSnapshot(),
   var adminLog: List<AdminLogEntry> = emptyList(),
+  var boundCodes: Set<String> = emptySet(),
   var shouldFail: Boolean = false,
 ) : AdminDatabaseReader {
   private fun failure() = Result.failure<Nothing>(Exception("PERMISSION_DENIED"))
@@ -344,7 +361,12 @@ class FakeAdminDatabaseReader(
     val filtered = if (q.isEmpty()) residents else residents.filter {
       it.name.lowercase().contains(q) || it.apartment.lowercase().contains(q)
     }
-    return Result.success(filtered.map { it.copy(code = "") })
+    return Result.success(
+      filtered.map { r ->
+        val isBound = r.bound || (r.code.isNotBlank() && r.code in boundCodes)
+        r.copy(code = "", bound = isBound)
+      }
+    )
   }
 
   override suspend fun listKnowledge(): Result<List<KnowledgeDocument>> {

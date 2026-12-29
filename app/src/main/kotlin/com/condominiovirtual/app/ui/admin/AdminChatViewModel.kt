@@ -207,6 +207,46 @@ class AdminChatViewModel(
             )
           }
         }
+        is ProposedAction.UnbindDevice -> {
+          val searchResult = adminRepository.findResidents(action.name, action.apartment)
+          val matches = searchResult.getOrDefault(emptyList())
+          if (matches.isEmpty()) {
+            _uiState.update { it.copy(isAgentTyping = false, ambiguousNotice = "Morador não encontrado.") }
+            sendAgentResult("unbindDevice", "not_found")
+          } else if (matches.size > 1) {
+            val notice = "Encontrados ${matches.size} moradores com este nome/apartamento. Seja mais específico."
+            _uiState.update { it.copy(isAgentTyping = false, ambiguousNotice = notice) }
+            sendAgentResult("unbindDevice", "ambiguous")
+          } else {
+            val target = matches.first()
+            if (target.isAdmin) {
+              _uiState.update {
+                it.copy(
+                  isAgentTyping = false,
+                  ambiguousNotice = "Não é possível libertar o telemóvel de administradores.",
+                )
+              }
+              sendAgentResult("unbindDevice", "error")
+            } else {
+              val unbindResult = adminRepository.unbindDevice(target.code)
+              unbindResult.fold(
+                onSuccess = {
+                  _uiState.update { it.copy(isAgentTyping = false) }
+                  sendAgentResult("unbindDevice", "ok")
+                },
+                onFailure = { error ->
+                  _uiState.update {
+                    it.copy(
+                      isAgentTyping = false,
+                      ambiguousNotice = error.message,
+                    )
+                  }
+                  sendAgentResult("unbindDevice", "error")
+                },
+              )
+            }
+          }
+        }
         is ProposedAction.SaveKnowledge -> {
           val result = adminRepository.saveKnowledge(action.title, action.text)
           _uiState.update { it.copy(isAgentTyping = false) }

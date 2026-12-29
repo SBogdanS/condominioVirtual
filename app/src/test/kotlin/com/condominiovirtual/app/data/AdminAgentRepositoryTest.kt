@@ -26,6 +26,8 @@ class AdminAgentRepositoryTest {
     assertTrue(instruction.contains("addResident"))
     assertTrue(instruction.contains("setResidentActive"))
     assertTrue(instruction.contains("resetResidentCode"))
+    assertTrue(instruction.contains("unbindDevice"))
+    assertTrue(instruction.contains("vinculado"))
     assertTrue(instruction.contains("saveKnowledge"))
     assertTrue(instruction.contains("setWhatsappUrl"))
     assertTrue(instruction.contains("publishAviso"))
@@ -41,6 +43,7 @@ class AdminAgentRepositoryTest {
         ResidentProfile("Ana Silva", "1.º Esq.", "resident", code = "SECRET_ANA", active = true),
         ResidentProfile("Bruno Costa", "2.º Dto.", "resident", code = "SECRET_BRUNO", active = false),
       ),
+      boundCodes = setOf("SECRET_ANA"),
       knowledge = listOf(
         KnowledgeDocument("k1", "Horário do lixo", "Recolha às 20h.", order = 2),
         KnowledgeDocument("k2", "Silêncio", "Das 23h às 7h.", order = 1),
@@ -76,7 +79,10 @@ class AdminAgentRepositoryTest {
     val residentsJson = repo.executeReadOnlyTool("listResidents", mapOf("query" to "ana"))
     assertEquals("ok", residentsJson["status"]?.jsonPrimitive?.content)
     assertEquals("1", residentsJson["count"]?.jsonPrimitive?.content)
+    val anaObj = residentsJson["residents"]?.jsonArray?.first()?.jsonObject
+    assertEquals("true", anaObj?.get("vinculado")?.jsonPrimitive?.content)
     assertFalse(residentsJson.toString().contains("SECRET_ANA"))
+    assertFalse(residentsJson.toString().contains("deviceHash"))
 
     val knowledgeJson = repo.executeReadOnlyTool("listKnowledge", emptyMap())
     assertEquals("ok", knowledgeJson["status"]?.jsonPrimitive?.content)

@@ -11,6 +11,7 @@ interface AdminRepository {
   suspend fun findResidents(name: String, apartment: String): Result<List<ResidentProfile>>
   suspend fun setResidentActive(code: String, active: Boolean): Result<Unit>
   suspend fun resetResidentCode(oldCode: String, name: String, apartment: String): Result<String>
+  suspend fun unbindDevice(code: String): Result<Unit>
   suspend fun saveKnowledge(title: String, text: String): Result<Unit>
   suspend fun setWhatsappUrl(url: String): Result<Unit>
   suspend fun writeLog(action: String, summary: String): Result<Unit>
@@ -113,6 +114,7 @@ class FirestoreAdminRepository : AdminRepository {
           val batch = firestore.batch()
           val newResRef = firestore.collection("residents").document(newCode)
           val oldResRef = firestore.collection("residents").document(oldCode)
+          val oldBindingRef = firestore.collection("bindings").document(oldCode)
           val logRef = firestore.collection("adminLog").document()
 
           batch.set(newResRef, hashMapOf(
@@ -122,6 +124,7 @@ class FirestoreAdminRepository : AdminRepository {
             "role" to "resident",
           ))
           batch.delete(oldResRef)
+          batch.delete(oldBindingRef)
           batch.set(logRef, hashMapOf(
             "action" to "resetResidentCode",
             "summary" to "Gerado novo código e eliminado o registo anterior de $trimmedName, $trimmedApartment",
@@ -133,6 +136,33 @@ class FirestoreAdminRepository : AdminRepository {
         }
       }
       Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  override suspend fun unbindDevice(code: String): Result<Unit> {
+    return try {
+      val residentDoc = firestore.collection("residents").document(code).get().await()
+      if (!residentDoc.exists()) return Result.failure(Exception("Morador não encontrado."))
+      val role = residentDoc.getString("role") ?: "resident"
+      if (role == "admin") {
+        return Result.failure(Exception("Não é possível libertar o telemóvel de administradores."))
+      }
+      val resName = residentDoc.getString("name") ?: ""
+      val resApt = residentDoc.getString("apartment") ?: ""
+
+      val batch = firestore.batch()
+      val bindingRef = firestore.collection("bindings").document(code)
+      val logRef = firestore.collection("adminLog").document()
+      batch.delete(bindingRef)
+      batch.set(logRef, hashMapOf(
+        "action" to "unbindDevice",
+        "summary" to "Libertado o telemóvel de $resName, $resApt",
+        "createdAt" to FieldValue.serverTimestamp(),
+      ))
+      batch.commit().await()
+      Result.success(Unit)
     } catch (e: Exception) {
       Result.failure(e)
     }
@@ -212,9 +242,11 @@ class FirestoreAdminRepository : AdminRepository {
 class FakeAdminRepository(
   initialResidents: List<ResidentProfile> = emptyList(),
   var shouldFail: Boolean = false,
+  initialBoundCodes: Set<String> = emptySet(),
 ) : AdminRepository {
   private val _residents = mutableListOf<ResidentProfile>().apply { addAll(initialResidents) }
   val residents: List<ResidentProfile> get() = _residents
+  val boundCodes = mutableSetOf<String>().apply { addAll(initialBoundCodes) }
   val logs = mutableListOf<Pair<String, String>>()
   val knowledgeBase = mutableMapOf<String, String>()
   var whatsappUrl: String = ""
@@ -268,10 +300,25 @@ class FakeAdminRepository(
     }
     val newCode = "NEWFAKE${_residents.size + 1}"
     _residents.removeAt(index)
-    val newProfile = current.copy(code = newCode, active = true)
+    boundCodes.remove(oldCode)
+    val newProfile = current.copy(code = newCode, active = true, bound = false)
     _residents.add(newProfile)
     writeLog("resetResidentCode", "Gerado novo código e eliminado o registo anterior de ${name.trim()}, ${apartment.trim()}")
     return Result.success(newCode)
+  }
+
+  override suspend fun unbindDevice(code: String): Result<Unit> {
+    if (shouldFail) return Result.failure(Exception("Erro ao libertar telemóvel."))
+    val index = _residents.indexOfFirst { it.code == code }
+    if (index == -1) return Result.failure(Exception("Morador não encontrado."))
+    val current = _residents[index]
+    if (current.role == "admin") {
+      return Result.failure(Exception("Não é possível libertar o telemóvel de administradores."))
+    }
+    boundCodes.remove(code)
+    _residents[index] = current.copy(bound = false)
+    writeLog("unbindDevice", "Libertado o telemóvel de ${current.name}, ${current.apartment}")
+    return Result.success(Unit)
   }
 
   override suspend fun saveKnowledge(title: String, text: String): Result<Unit> {

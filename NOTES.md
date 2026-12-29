@@ -1,11 +1,12 @@
 # NOTES.md — Condomínio Virtual AI Assistant (Android)
 
 ## Текущее состояние
-- **Статус проекта:** Выполнены Этапы 0–6 + восстановлены и объединены все локальные доработки после синхронизации с GitHub (авторизация, объявления с прочтениями/реакциями/красной подсветкой, заявки с редактированием/удалением, помощник жильцов с чтением публичных данных, ИИ-агент администратора с 6 инструментами чтения + 6 инструментами записи, 30-дневный локальный кэш чатов, генерация кодов, уведомления FCM и WorkManager с deep-link переходом, счётчики на карточках, защита от prompt injection `untrusted_data`).
+- **Статус проекта:** Выполнены Этапы 0–7 (авторизация с привязкой кода к одному телефону, объявления с прочтениями/реакциями/удалением админом, заявки с редактированием/удалением/реакциями, помощник жильцов, ИИ-агент администратора с 6 инструментами чтения + 7 инструментами записи включая `unbindDevice`, 30-дневный локальный кэш чатов, генерация кодов с удалением старой карточки, уведомления FCM и WorkManager с deep-link переходом, счётчики на карточках, защита от prompt injection `untrusted_data`).
 - **Остающиеся ручные шаги владельца:**
-  1. Опубликовать итоговые правила в **Firebase Console ➔ Firestore Database ➔ Rules** (из файла `firestore.rules`, включая удаление старых карточек `residents`, удаление `avisos` администратором, `readBy`/`reactions` для `avisos` и реакции/редактирование/удаление для `ocorrencias` и `ocorrenciasFotos`).
-  2. Зарегистрировать отладочный SHA-256 ключ в **App Check** при необходимости.
-  3. Для удаления папки `.idea/` из отслеживания Git выполните вручную команду: `git rm -r --cached .idea`
+  1. Опубликовать итоговые правила в **Firebase Console ➔ Firestore Database ➔ Rules** (из файла `firestore.rules`) **одновременно** с установкой новой сборки приложения (иначе старая версия приложения перестанет входить).
+  2. Все жильцы и администратор должны **один раз заново войти своим кодом** (у старых документов `users/{uid}` нет `deviceHash`).
+  3. Зарегистрировать отладочный SHA-256 ключ в **App Check** при необходимости.
+  4. Для удаления папки `.idea/` из отслеживания Git выполните вручную команду: `git rm -r --cached .idea`
 - **Следующие шаги:** Приложение готово к тестированию и эксплуатации на бесплатном тарифе Firebase Spark.
 
 ---
@@ -59,7 +60,30 @@
 - [x] **Часть F: Уборка и тесты**:
   * Убраны тестовые данные (`TEST_DATA`) из приветствия чата в `CondominioRepository.kt`.
   * Добавлен `/.idea/` в `.gitignore`.
-  * Покрыты unit-тестами все модули (`AdminAgentRepositoryTest`, `AdminChatViewModelTest`, `SystemInstructionBuilderTest`, `ChatCacheStoreTest`, `AvisosViewModelTest`, `OcorrenciaDetailViewModelTest`, `NotificationPlannerTest`, `UntrustedDataWrapperTest`, `InvitationCodeGeneratorTest`, `AdminRepositoryTest`).
+  * Покрыты unit-тестами все модули (`AdminAgentRepositoryTest`, `AdminChatViewModelTest`, `SystemInstructionBuilderTest`, `ChatCacheStoreTest`, `AvisosViewModelTest`, `OcorrenciaDetailViewModelTest`, `NotificationPlannerTest`, `UntrustedDataWrapperTest`, `InvitationCodeGeneratorTest`, `AdminRepositoryTest`, `DeviceHashUtilTest`, `AuthRepositoryDeviceBindingTest`).
+
+### Etapa 7 (Код приглашения работает только на одном телефоне):
+- [x] **Хеш устройства (`util/DeviceBindingHelper.kt`)**:
+  * `SHA-256(ANDROID_ID + ":" + код + ":condominiovirtual")`, 64 символа hex в нижнем регистре. Сам `ANDROID_ID` нигде не сохраняется и не логируется — в Firestore пишется только хеш.
+  * Если `Settings.Secure.ANDROID_ID` пустой или равен известному дефектному значению `9774d56d682e549c`, генерируется и сохраняется случайный UUID в `SharedPreferences` (`device_binding_prefs`). **Ограничение:** при переустановке на таком устройстве запасной UUID сменится и потребуется снятие привязки администратором.
+- [x] **Логика входа и коллекция `bindings/{code}` (`AuthRepository.kt`, `MainActivity.kt`, `Navigation.kt`, `LoginScreen.kt`)**:
+  * **Попытка А (первый вход):** `WriteBatch` создаёт `users/{uid}` (`residentCode`, `deviceHash`) и `bindings/{code}` (`deviceHash`).
+  * **Попытка Б (повторный вход / переустановка на том же телефоне):** при `PERMISSION_DENIED` на А записывается только `users/{uid}`; правила пропускают, если `deviceHash` совпадает с `bindings/{code}`.
+  * Если и Б отклонена с `PERMISSION_DENIED`: `signOut()`, очистка локального кэша и ошибка `«Este código já está a ser utilizado noutro telemóvel. Peça à administração para o libertar.»`.
+  * **Проверка сессии при запуске (`checkAutoLogin`):** после загрузки профиля делается пробное чтение `config/app` (доступно только при действующем `isResident()` с `bindingOk()`). При `PERMISSION_DENIED` — `signOut()`, очистка кэша и баннер на экране входа `«A sua sessão foi terminada. Contacte a administração.»`. При отсутствии сети жилец остаётся в приложении с кэшированным профилем (`SharedPrefsSessionCacheStore`).
+- [x] **Правила Firestore (`firestore.rules`)**:
+  * Добавлены `myDeviceHash()` и `bindingOk()`, `isResident()` усилена условием `bindingOk()`.
+  * В `users/{uid}` разрешены только поля `['residentCode', 'deviceHash']` (строка длиной 64), со сверкой через `get`/`getAfter` с `bindings/{residentCode}`.
+  * В `bindings/{code}`: `allow get: if isAdmin(); allow list: if false; allow create` (только в одном `WriteBatch` с `users/{uid}` для активного жильца); `allow update: if false; allow delete: if isAdmin();`.
+- [x] **Новое действие агента администратора `unbindDevice` и признак `vinculado`**:
+  * `unbindDevice(name, apartment)` удаляет `bindings/{code}` и пишет действие в `adminLog` (без кодов и хешей), запрещено для `role == "admin"`. Карточка подтверждения: `«Libertar o telemóvel de <Nome>, <Apartamento>? O telemóvel atual perderá o acesso.»`, поддержаны статусы `ambiguous` и `not_found`.
+  * `listResidents` проверяет `bindings/{code}` поштучно (так как `list` запрещён) и передаёт в модель только булево поле `vinculado` (без кодов и хешей).
+  * `resetResidentCode` дополнительно удаляет старый `bindings/{oldCode}` в том же `WriteBatch`; новый код создаётся без привязки.
+
+#### Порядок развёртывания Этапа 7 и ограничения:
+- **Порядок:** опубликовать новые `firestore.rules` и установить новую сборку приложения нужно **одновременно** — после публикации правил все старые сессии перестанут работать (у старых `users/{uid}` нет `deviceHash`), и старая версия приложения входить не сможет. Каждый жилец и администратор должны один раз заново войти своим кодом.
+- **Восстановление доступа администратора:** если администратор потеряет доступ к своему телефону, привязку можно снять вручную в **Firebase Console ➔ Firestore Database**, удалив документ `bindings/{код}`.
+- **Ограничения `ANDROID_ID`:** значение может меняться при сбросе до заводских настроек и при смене ключа подписи (`debug` и `release` сборки дают разные значения). Поэтому привязка защищает от случайного совместного использования кода, а не от опытного злоумышленника с рутованным телефоном.
 
 ---
 
@@ -70,6 +94,8 @@
 
 ### 2. Структура коллекций:
 * **`residents/{code}`**: `name`, `apartment`, `active`, `role`.
+* **`users/{uid}`**: `residentCode`, `deviceHash` (SHA-256 hex, 64 символа).
+* **`bindings/{code}`**: `deviceHash` (SHA-256 hex, 64 символа; чтение запрещено жильцам, `list` запрещён всем).
 * **`config/app`**: `whatsappGroupUrl`, `assistantModel`.
 * **`knowledge/{id}`**: `title`, `text`, `order`.
 * **`avisos/{id}`**: `title`, `body`, `authorName`, `createdAt`, `readBy`, `reactions`.

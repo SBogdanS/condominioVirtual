@@ -11,6 +11,15 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('residentCode', '');
     }
 
+    function myDeviceHash() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('deviceHash', '');
+    }
+
+    function bindingOk() {
+      return exists(/databases/$(database)/documents/bindings/$(myCode()))
+        && get(/databases/$(database)/documents/bindings/$(myCode())).data.get('deviceHash', '') == myDeviceHash();
+    }
+
     function myResidentData() {
       return get(/databases/$(database)/documents/residents/$(myCode())).data;
     }
@@ -18,7 +27,8 @@ service cloud.firestore {
     function isResident() {
       return hasUserDoc()
         && myCode() != ''
-        && myResidentData().get('active', false) == true;
+        && myResidentData().get('active', false) == true
+        && bindingOk();
     }
 
     function isAdmin() {
@@ -65,8 +75,34 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
-        && exists(/databases/$(database)/documents/residents/$(request.resource.data.residentCode));
+        && request.resource.data.keys().hasOnly(['residentCode', 'deviceHash'])
+        && request.resource.data.residentCode is string
+        && request.resource.data.residentCode.size() > 0
+        && request.resource.data.deviceHash is string
+        && request.resource.data.deviceHash.size() == 64
+        && exists(/databases/$(database)/documents/residents/$(request.resource.data.residentCode))
+        && (
+          (exists(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode))
+            && get(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode)).data.deviceHash == request.resource.data.deviceHash)
+          ||
+          (!exists(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode))
+            && getAfter(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode)).data.deviceHash == request.resource.data.deviceHash)
+        );
       allow delete: if false;
+    }
+
+    match /bindings/{code} {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['deviceHash'])
+        && request.resource.data.deviceHash is string
+        && request.resource.data.deviceHash.size() == 64
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.residentCode == code
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.deviceHash == request.resource.data.deviceHash
+        && get(/databases/$(database)/documents/residents/$(code)).data.get('active', false) == true;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     match /knowledge/{id} {
