@@ -2,6 +2,7 @@ package com.condominiovirtual.app.ui.admin
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.condominiovirtual.app.data.AdminAgentException
 import com.condominiovirtual.app.data.AdminAgentRepository
 import com.condominiovirtual.app.data.AdminChatMessage
 import com.condominiovirtual.app.data.AdminRepository
@@ -86,7 +87,8 @@ class AdminChatViewModel(
       createdAtMs = now,
     )
 
-    val updatedMessages = state.messages + residentMsg
+    val previousHistory = state.messages
+    val updatedMessages = previousHistory + residentMsg
     _uiState.update {
       it.copy(
         messages = updatedMessages,
@@ -98,7 +100,7 @@ class AdminChatViewModel(
     chatCacheStore.saveAdminMessages(cacheKey, updatedMessages, now)
 
     viewModelScope.launch {
-      val result = adminAgentRepository.processAdminMessage(updatedMessages, trimmed)
+      val result = adminAgentRepository.processAdminMessage(previousHistory, trimmed)
       result.fold(
         onSuccess = { replyMsg ->
           _uiState.update {
@@ -110,11 +112,16 @@ class AdminChatViewModel(
             )
           }
         },
-        onFailure = { _ ->
+        onFailure = { e ->
+          val errorText = if (e is AdminAgentException) {
+            e.userMessage
+          } else {
+            "Não foi possível preparar essa ação. Tente reformular."
+          }
           val errorMsg = AdminChatMessage(
             id = UUID.randomUUID().toString(),
             sender = MessageSender.ASSISTANT,
-            text = "Não foi possível preparar essa ação. Tente reformular.",
+            text = errorText,
             timestamp = CondominioRepository.currentTimeFormatted(),
           )
           _uiState.update {

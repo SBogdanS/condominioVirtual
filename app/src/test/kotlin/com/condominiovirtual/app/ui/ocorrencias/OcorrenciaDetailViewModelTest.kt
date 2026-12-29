@@ -174,4 +174,37 @@ class OcorrenciaDetailViewModelTest {
     assertNull(viewModel.uiState.value.ocorrencia)
     assertNull(repository.getOcorrenciaFoto("o3").getOrThrow())
   }
+
+  @Test
+  fun toggleReaction_addsSwitchesAndRemoves() = runTest {
+    val sample = Ocorrencia(id = "o1", category = "elevador", status = "recebida")
+    val repository = FakeOcorrenciasRepository(initialOcorrencias = listOf(sample))
+    val viewModel = OcorrenciaDetailViewModel(repository)
+    viewModel.initDetail("o1")
+    advanceUntilIdle()
+
+    val resident = ResidentProfile("João", "1.º Dto", role = "resident", code = "RES2")
+
+    // Add 👍
+    viewModel.toggleReaction(resident, "👍")
+    advanceUntilIdle()
+    var current = viewModel.uiState.value.ocorrencia!!
+    assertEquals("👍", current.myReaction("RES2"))
+    assertEquals(1, current.reactionCounts()["👍"])
+
+    // Switch to 👀
+    viewModel.toggleReaction(resident, "👀")
+    advanceUntilIdle()
+    current = viewModel.uiState.value.ocorrencia!!
+    assertEquals("👀", current.myReaction("RES2"))
+    assertEquals(0, current.reactionCounts()["👍"])
+    assertEquals(1, current.reactionCounts()["👀"])
+
+    // Remove 👀
+    viewModel.toggleReaction(resident, "👀")
+    advanceUntilIdle()
+    current = viewModel.uiState.value.ocorrencia!!
+    assertNull(current.myReaction("RES2"))
+    assertEquals(0, current.reactionCounts()["👀"])
+  }
 }

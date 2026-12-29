@@ -21,10 +21,20 @@ data class AvisosUiState(
   val draftTitle: String = "",
   val draftBody: String = "",
   val selectedAvisoIdForReaders: String? = null,
+  val avisoToDeleteId: String? = null,
+  val isDeletingAviso: Boolean = false,
+  val deleteError: String? = null,
 ) {
   val selectedAvisoForReaders: Aviso?
     get() {
       val id = selectedAvisoIdForReaders ?: return null
+      val feed = feedState as? AvisosFeedState.Success ?: return null
+      return feed.avisos.find { it.id == id }
+    }
+
+  val avisoPendingDelete: Aviso?
+    get() {
+      val id = avisoToDeleteId ?: return null
       val feed = feedState as? AvisosFeedState.Success ?: return null
       return feed.avisos.find { it.id == id }
     }
@@ -89,6 +99,45 @@ class AvisosViewModel(
 
   fun onDismissReadersDialog() {
     _uiState.update { it.copy(selectedAvisoIdForReaders = null) }
+  }
+
+  fun onRequestDeleteAviso(avisoId: String) {
+    _uiState.update { it.copy(avisoToDeleteId = avisoId, deleteError = null) }
+  }
+
+  fun onDismissDeleteAvisoDialog() {
+    if (_uiState.value.isDeletingAviso) return
+    _uiState.update { it.copy(avisoToDeleteId = null, deleteError = null) }
+  }
+
+  fun confirmDeleteAviso(resident: ResidentProfile) {
+    if (!resident.isAdmin) return
+    val id = _uiState.value.avisoToDeleteId ?: return
+
+    _uiState.update { it.copy(isDeletingAviso = true, deleteError = null) }
+    viewModelScope.launch {
+      val result = avisosRepository.deleteAviso(id)
+      result.fold(
+        onSuccess = {
+          _uiState.update { state ->
+            state.copy(
+              isDeletingAviso = false,
+              avisoToDeleteId = null,
+              deleteError = null,
+              selectedAvisoIdForReaders = if (state.selectedAvisoIdForReaders == id) null else state.selectedAvisoIdForReaders,
+            )
+          }
+        },
+        onFailure = { error ->
+          _uiState.update {
+            it.copy(
+              isDeletingAviso = false,
+              deleteError = error.message ?: "Não foi possível eliminar o aviso.",
+            )
+          }
+        },
+      )
+    }
   }
 
   fun markAvisoAsRead(avisoId: String, resident: ResidentProfile) {

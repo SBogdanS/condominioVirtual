@@ -156,7 +156,7 @@ class AdminChatViewModelTest {
 
     assertNotNull(viewModel.uiState.value.newCreatedCode)
     assertTrue(viewModel.uiState.value.newCreatedCode!!.startsWith("NEWFAKE"))
-    assertFalse(adminRepo.residents.first { it.code == "OLDCODE1" }.active)
+    assertTrue(adminRepo.residents.none { it.code == "OLDCODE1" })
   }
 
   @Test

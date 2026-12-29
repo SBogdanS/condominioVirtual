@@ -240,4 +240,17 @@ class OcorrenciaDetailViewModel(
       )
     }
   }
+
+  fun toggleReaction(resident: ResidentProfile, emoji: String) {
+    val item = _uiState.value.ocorrencia ?: return
+    if (resident.code.isBlank()) return
+    viewModelScope.launch {
+      repository.toggleReaction(
+        ocorrenciaId = item.id,
+        residentCode = resident.code,
+        emoji = emoji,
+        currentEmoji = item.myReaction(resident.code),
+      )
+    }
+  }
 }

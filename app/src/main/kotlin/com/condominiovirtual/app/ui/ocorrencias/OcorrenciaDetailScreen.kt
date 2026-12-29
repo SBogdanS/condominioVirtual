@@ -3,6 +3,8 @@ package com.condominiovirtual.app.ui.ocorrencias
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,10 +66,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.condominiovirtual.app.data.AVISO_REACTION_EMOJIS
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.Ocorrencia
 import com.condominiovirtual.app.data.ResidentProfile
@@ -106,6 +112,7 @@ fun OcorrenciaDetailScreen(
     onOpenDeleteDialog = viewModel::onOpenDeleteDialog,
     onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
     onConfirmDelete = { viewModel.deleteOcorrencia(resident, onDeleted = onBackClick) },
+    onToggleReaction = { emoji -> viewModel.toggleReaction(resident, emoji) },
     modifier = modifier,
   )
 }
@@ -129,6 +136,7 @@ internal fun OcorrenciaDetailContent(
   onOpenDeleteDialog: () -> Unit = {},
   onDismissDeleteDialog: () -> Unit = {},
   onConfirmDelete: () -> Unit = {},
+  onToggleReaction: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
@@ -311,6 +319,67 @@ internal fun OcorrenciaDetailContent(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
+                }
+              }
+
+              // Emoji reactions
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+              val reactionCounts = remember(item.reactions) { item.reactionCounts() }
+              val myReaction = item.myReaction(resident.code)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                AVISO_REACTION_EMOJIS.forEach { emoji ->
+                  val count = reactionCounts[emoji] ?: 0
+                  val isSelected = myReaction == emoji
+                  Box(
+                    modifier = Modifier
+                      .minimumInteractiveComponentSize()
+                      .testTag("ocorrencia_reaction_${item.id}_$emoji")
+                      .clickable { onToggleReaction(emoji) },
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Surface(
+                      shape = CircleShape,
+                      color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                      },
+                      border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSelected) {
+                          MaterialTheme.colorScheme.primary
+                        } else {
+                          MaterialTheme.colorScheme.outlineVariant
+                        },
+                      ),
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        Text(text = emoji, fontSize = 16.sp)
+                        if (count > 0) {
+                          Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                              MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                              MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                          )
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

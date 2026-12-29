@@ -121,10 +121,10 @@ class FirestoreAdminRepository : AdminRepository {
             "active" to true,
             "role" to "resident",
           ))
-          batch.update(oldResRef, "active", false)
+          batch.delete(oldResRef)
           batch.set(logRef, hashMapOf(
             "action" to "resetResidentCode",
-            "summary" to "Gerado novo código para $trimmedName, $trimmedApartment",
+            "summary" to "Gerado novo código e eliminado o registo anterior de $trimmedName, $trimmedApartment",
             "createdAt" to FieldValue.serverTimestamp(),
           ))
 
@@ -267,10 +267,10 @@ class FakeAdminRepository(
       return Result.failure(Exception("Não é possível alterar códigos de administradores."))
     }
     val newCode = "NEWFAKE${_residents.size + 1}"
-    _residents[index] = current.copy(active = false)
+    _residents.removeAt(index)
     val newProfile = current.copy(code = newCode, active = true)
     _residents.add(newProfile)
-    writeLog("resetResidentCode", "Gerado novo código para ${name.trim()}, ${apartment.trim()}")
+    writeLog("resetResidentCode", "Gerado novo código e eliminado o registo anterior de ${name.trim()}, ${apartment.trim()}")
     return Result.success(newCode)
   }
 

@@ -113,4 +113,40 @@ class AdminAgentRepositoryTest {
     assertEquals("error", result["status"]?.jsonPrimitive?.content)
     assertTrue(result["message"]?.jsonPrimitive?.content?.contains("PERMISSION_DENIED") == true)
   }
+
+  @Test
+  fun resolveModelName_and_thinkingLevel_guardRetiredModels() {
+    assertEquals("gemini-4-hydrogen", FirebaseAdminAgentRepository.resolveModelName("gemini-1.5-flash"))
+    assertEquals("gemini-4-hydrogen", FirebaseAdminAgentRepository.resolveModelName("gemini-2.0-flash"))
+    assertEquals("gemini-4-hydrogen", FirebaseAdminAgentRepository.resolveModelName(""))
+    assertEquals("gemini-3.5-flash-lite", FirebaseAdminAgentRepository.resolveModelName("gemini-3.5-flash-lite"))
+    assertEquals(
+      com.google.firebase.ai.type.ThinkingLevel.LOW,
+      FirebaseAdminAgentRepository.thinkingLevelForModel("gemini-4-hydrogen"),
+    )
+    assertEquals(
+      com.google.firebase.ai.type.ThinkingLevel.MINIMAL,
+      FirebaseAdminAgentRepository.thinkingLevelForModel("gemini-3.5-flash-lite"),
+    )
+  }
+
+  @Test
+  fun sanitizeHistory_removesDuplicateTrailingPromptAndEnforcesAlternatingRoles() {
+    val history = listOf(
+      AdminChatMessage("0", MessageSender.ASSISTANT, "Olá!", "10:00"),
+      AdminChatMessage("1", MessageSender.RESIDENT, "Lista moradores", "10:01"),
+      AdminChatMessage("2", MessageSender.ASSISTANT, "Aqui está.", "10:01"),
+      AdminChatMessage("3", MessageSender.RESIDENT, "Primeira pergunta", "10:02"),
+      AdminChatMessage("4", MessageSender.RESIDENT, "Segunda pergunta", "10:03"),
+      AdminChatMessage("5", MessageSender.ASSISTANT, "Resposta.", "10:03"),
+      AdminChatMessage("6", MessageSender.RESIDENT, "Novo aviso", "10:04"),
+    )
+
+    val cleaned = FirebaseAdminAgentRepository.sanitizeHistory(history, "Novo aviso")
+    assertEquals(4, cleaned.size)
+    assertEquals("user" to "Lista moradores", cleaned[0])
+    assertEquals("model" to "Aqui está.", cleaned[1])
+    assertEquals("user" to "Primeira pergunta\nSegunda pergunta", cleaned[2])
+    assertEquals("model" to "Resposta.", cleaned[3])
+  }
 }

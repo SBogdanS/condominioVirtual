@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -90,6 +92,9 @@ fun AvisosScreen(
     onMarkAllRead = { viewModel.markAllAsRead(resident) },
     onToggleReaction = { aviso, emoji -> viewModel.toggleReaction(aviso, resident, emoji) },
     onDismissReadersDialog = viewModel::onDismissReadersDialog,
+    onRequestDeleteAviso = viewModel::onRequestDeleteAviso,
+    onDismissDeleteAvisoDialog = viewModel::onDismissDeleteAvisoDialog,
+    onConfirmDeleteAviso = { viewModel.confirmDeleteAviso(resident) },
     modifier = modifier,
   )
 }
@@ -108,6 +113,9 @@ internal fun AvisosContent(
   onMarkAllRead: () -> Unit = {},
   onToggleReaction: (Aviso, String) -> Unit = { _, _ -> },
   onDismissReadersDialog: () -> Unit = {},
+  onRequestDeleteAviso: (String) -> Unit = {},
+  onDismissDeleteAvisoDialog: () -> Unit = {},
+  onConfirmDeleteAviso: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val unreadCount = remember(uiState.feedState, resident.code) {
@@ -205,6 +213,7 @@ internal fun AvisosContent(
                   resident = resident,
                   onClick = { onAvisoClick(aviso) },
                   onToggleReaction = { emoji -> onToggleReaction(aviso, emoji) },
+                  onDeleteClick = { onRequestDeleteAviso(aviso.id) },
                 )
               }
             }
@@ -228,6 +237,17 @@ internal fun AvisosContent(
       AvisoReadersDialog(
         aviso = selectedAviso,
         onDismiss = onDismissReadersDialog,
+      )
+    }
+
+    val pendingDelete = uiState.avisoPendingDelete
+    if (resident.isAdmin && pendingDelete != null) {
+      DeleteAvisoConfirmDialog(
+        avisoTitle = pendingDelete.title,
+        isDeleting = uiState.isDeletingAviso,
+        error = uiState.deleteError,
+        onDismiss = onDismissDeleteAvisoDialog,
+        onConfirm = onConfirmDeleteAviso,
       )
     }
   }
@@ -320,6 +340,7 @@ private fun AvisoCardItem(
   resident: ResidentProfile,
   onClick: () -> Unit,
   onToggleReaction: (String) -> Unit,
+  onDeleteClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isUnread = !aviso.isReadBy(resident.code)
@@ -383,6 +404,20 @@ private fun AvisoCardItem(
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onError,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+
+        if (resident.isAdmin) {
+          IconButton(
+            onClick = onDeleteClick,
+            modifier = Modifier.testTag("delete_aviso_button_${aviso.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Delete,
+              contentDescription = "Eliminar aviso",
+              tint = MaterialTheme.colorScheme.error,
+              modifier = Modifier.size(22.dp),
             )
           }
         }
@@ -582,6 +617,72 @@ private fun AvisoReadersDialog(
     confirmButton = {
       TextButton(onClick = onDismiss) {
         Text("Fechar", style = MaterialTheme.typography.labelLarge)
+      }
+    },
+  )
+}
+
+@Composable
+private fun DeleteAvisoConfirmDialog(
+  avisoTitle: String,
+  isDeleting: Boolean,
+  error: String?,
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = { if (!isDeleting) onDismiss() },
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    title = {
+      Text(
+        text = "Eliminar aviso",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Tem a certeza que pretende eliminar o aviso \"$avisoTitle\"?",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (error != null) {
+          Text(
+            text = error,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        enabled = !isDeleting,
+        modifier = Modifier.testTag("confirm_delete_aviso_button"),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = MaterialTheme.colorScheme.error,
+          contentColor = MaterialTheme.colorScheme.onError,
+        ),
+      ) {
+        if (isDeleting) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onError,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Text("Eliminar")
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        enabled = !isDeleting,
+      ) {
+        Text("Cancelar")
       }
     },
   )

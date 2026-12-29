@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,11 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.condominiovirtual.app.data.AVISO_REACTION_EMOJIS
 import com.condominiovirtual.app.data.CondominioRepository
 import com.condominiovirtual.app.data.Ocorrencia
 import com.condominiovirtual.app.data.OcorrenciasFeedState
@@ -289,6 +294,7 @@ private fun OcorrenciasTopBar(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OcorrenciaItemCard(
   ocorrencia: Ocorrencia,
@@ -438,6 +444,56 @@ private fun OcorrenciaItemCard(
               MaterialTheme.colorScheme.onSurfaceVariant
             },
           )
+        }
+      }
+
+      if (ocorrencia.reactions.isNotEmpty()) {
+        val counts = remember(ocorrencia.reactions) { ocorrencia.reactionCounts() }
+        val activeReactions = AVISO_REACTION_EMOJIS.filter { (counts[it] ?: 0) > 0 }
+        if (activeReactions.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            activeReactions.forEach { emoji ->
+              val count = counts[emoji] ?: 0
+              val isMine = ocorrencia.myReaction(currentResidentCode) == emoji
+              Surface(
+                shape = CircleShape,
+                color = if (isMine) {
+                  MaterialTheme.colorScheme.primaryContainer
+                } else {
+                  MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(
+                  width = 1.dp,
+                  color = if (isMine) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                  },
+                ),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  Text(text = emoji, fontSize = 13.sp)
+                  Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isMine) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isMine) {
+                      MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                  )
+                }
+              }
+            }
+          }
         }
       }
     }

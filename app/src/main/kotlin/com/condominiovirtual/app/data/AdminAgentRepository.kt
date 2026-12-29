@@ -2,17 +2,35 @@ package com.condominiovirtual.app.data
 
 import android.util.Log
 import com.condominiovirtual.app.DEFAULT_ASSISTANT_MODEL
+import com.condominiovirtual.app.FALLBACK_ASSISTANT_MODEL
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+
+class AdminAgentException(
+  val userMessage: String,
+  cause: Throwable? = null,
+) : Exception(userMessage, cause)
 
 sealed interface ProposedAction {
   val functionName: String
@@ -104,6 +122,28 @@ class FirebaseAdminAgentRepository(
   internal companion object {
     const val TAG = "FirebaseAdminAgentRepo"
     const val MAX_READ_TOOL_ROUNDS = 5
+    const val PRIMARY_TIMEOUT_MS = 25_000L
+    const val FALLBACK_TIMEOUT_MS = 35_000L
+    val RETIRED_MODEL_PREFIXES = listOf(
+      "gemini-1.0",
+      "gemini-1.5",
+      "gemini-2.0",
+      "gemini-2.5",
+      "gemini-pro",
+    )
+    val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+    val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+    val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+      "unavailable",
+      "overloaded",
+      "high demand",
+      "resource exhausted",
+      "resource_exhausted",
+      "quota",
+      "rate limit",
+      "too many requests",
+      "deadline exceeded",
+    )
     val READ_ONLY_FUNCTIONS = setOf(
       "listResidents",
       "listKnowledge",
@@ -112,6 +152,54 @@ class FirebaseAdminAgentRepository(
       "getConfig",
       "listAdminLog",
     )
+
+    internal fun resolveModelName(rawModelName: String?): String {
+      val candidate = rawModelName?.trim().orEmpty()
+      if (candidate.isBlank()) return DEFAULT_ASSISTANT_MODEL
+      val lower = candidate.lowercase()
+      return if (RETIRED_MODEL_PREFIXES.any { lower.startsWith(it) }) {
+        DEFAULT_ASSISTANT_MODEL
+      } else {
+        candidate
+      }
+    }
+
+    internal fun thinkingLevelForModel(modelName: String): ThinkingLevel =
+      if (modelName.lowercase().startsWith("gemini-3.5-flash-lite")) {
+        ThinkingLevel.MINIMAL
+      } else {
+        ThinkingLevel.LOW
+      }
+
+    internal fun sanitizeHistory(history: List<AdminChatMessage>, currentPrompt: String): List<Pair<String, String>> {
+      val trimmedPrompt = currentPrompt.trim()
+      val withoutTrailingPrompt = history.toMutableList()
+      if (withoutTrailingPrompt.lastOrNull()?.let {
+          it.sender == MessageSender.RESIDENT && it.text.trim() == trimmedPrompt
+        } == true
+      ) {
+        withoutTrailingPrompt.removeAt(withoutTrailingPrompt.lastIndex)
+      }
+
+      val alternating = mutableListOf<Pair<String, String>>()
+      for (msg in withoutTrailingPrompt.takeLast(12).dropWhile { it.sender != MessageSender.RESIDENT }) {
+        val text = msg.text.trim()
+        if (text.isEmpty()) continue
+        val role = if (msg.sender == MessageSender.RESIDENT) "user" else "model"
+        if (alternating.isEmpty() || alternating.last().first != role) {
+          alternating.add(role to text)
+        } else {
+          // Collapse consecutive same-role messages (e.g., after a previous failed turn).
+          val prev = alternating.last()
+          alternating[alternating.lastIndex] = role to "${prev.second}\n$text"
+        }
+      }
+      // Gemini chat history sent before chat.sendMessage(prompt) must end with a model turn.
+      while (alternating.lastOrNull()?.first == "user") {
+        alternating.removeAt(alternating.lastIndex)
+      }
+      return alternating
+    }
   }
 
   private val listResidentsFunction = FunctionDeclaration(
@@ -210,21 +298,64 @@ class FirebaseAdminAgentRepository(
   private suspend fun getModelName(): String {
     return try {
       val doc = firestore.collection("config").document("app").get().await()
-      doc.getString("assistantModel")?.takeIf { it.isNotBlank() } ?: DEFAULT_ASSISTANT_MODEL
-    } catch (_: Exception) {
+      val rawModel = doc.getString("assistantModel")
+      val resolved = resolveModelName(rawModel)
+      if (!rawModel.isNullOrBlank() && resolved != rawModel.trim()) {
+        Log.w(TAG, "Ignoring retired model '$rawModel' from config/app; using $resolved")
+      }
+      resolved
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to read config/app assistantModel; using default", e)
       DEFAULT_ASSISTANT_MODEL
     }
   }
+
+  private fun isTransientAiFailure(e: Exception): Boolean {
+    if (e is RequestTimeoutException || e is QuotaExceededException) {
+      return true
+    }
+    if (e is ServerException) {
+      val message = e.message.orEmpty().lowercase()
+      if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+        return false
+      }
+      return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+    }
+    return false
+  }
+
+  private fun createModel(
+    modelName: String,
+    systemInstruction: String,
+    toolInstance: Tool,
+  ): GenerativeModel =
+    Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+      modelName = modelName,
+      systemInstruction = content { text(systemInstruction) },
+      tools = listOf(toolInstance),
+      generationConfig = generationConfig {
+        thinkingConfig = thinkingConfig {
+          thinkingLevel = thinkingLevelForModel(modelName)
+        }
+      },
+    )
 
   override suspend fun processAdminMessage(
     history: List<AdminChatMessage>,
     userPrompt: String,
   ): Result<AdminChatMessage> {
+    val prompt = userPrompt.trim()
+    if (prompt.isEmpty()) {
+      return Result.failure(AdminAgentException("Escreva uma instrução antes de enviar."))
+    }
+
     val modelName = getModelName()
     val systemInstruction = AdminSystemInstructionBuilder.buildAdminSystemInstruction()
-
-    return try {
-      val funcs = listOf(
+    val toolInstance = Tool.functionDeclarations(
+      listOf(
         listResidentsFunction,
         listKnowledgeFunction,
         listAvisosFunction,
@@ -237,87 +368,129 @@ class FirebaseAdminAgentRepository(
         saveKnowledgeFunction,
         setWhatsappUrlFunction,
         publishAvisoFunction,
-      )
-      val toolInstance = Tool.functionDeclarations(funcs)
+      ),
+    )
 
-      val generativeModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-        modelName = modelName,
-        systemInstruction = content { text(systemInstruction) },
-        tools = listOf(toolInstance),
-      )
+    val historyContent: List<Content> = sanitizeHistory(history, prompt).map { (role, text) ->
+      content(role = role) { text(text) }
+    }
 
-      val recentHistory = history.takeLast(10).dropWhile { it.sender != MessageSender.RESIDENT }
-      val historyContent = recentHistory.map { msg ->
-        content(role = if (msg.sender == MessageSender.RESIDENT) "user" else "model") {
-          text(msg.text)
-        }
+    var lastStage = "init"
+
+    fun safeResponseText(resp: com.google.firebase.ai.type.GenerateContentResponse): String? =
+      try {
+        resp.text?.trim()?.takeIf { it.isNotEmpty() }
+      } catch (_: Exception) {
+        null
       }
 
+    suspend fun runWithModel(targetModel: String): AdminChatMessage {
+      lastStage = "createModel($targetModel)"
+      val generativeModel = createModel(targetModel, systemInstruction, toolInstance)
+      lastStage = "startChat"
       val chat = generativeModel.startChat(history = historyContent)
-      var response = chat.sendMessage(userPrompt.trim())
+      lastStage = "sendPrompt($targetModel)"
+      var response = chat.sendMessage(prompt)
 
       var rounds = 0
       while (rounds < MAX_READ_TOOL_ROUNDS) {
+        lastStage = "readCalls[$rounds]"
         val calls = response.functionCalls
         if (calls.isEmpty()) break
 
         val writeCall = calls.firstOrNull { it.name !in READ_ONLY_FUNCTIONS }
         if (writeCall != null) {
           val proposedAction = parseFunctionCall(writeCall.name, writeCall.args)
-          val textReply = response.text?.trim() ?: "Ação preparada para confirmação:"
-          return Result.success(
-            AdminChatMessage(
-              id = java.util.UUID.randomUUID().toString(),
-              sender = MessageSender.ASSISTANT,
-              text = textReply,
-              timestamp = CondominioRepository.currentTimeFormatted(),
-              proposedAction = proposedAction,
-              functionCallId = writeCall.name,
-            )
-          )
-        }
-
-        val responseParts = calls.map { call ->
-          val toolJson = executeReadOnlyTool(call.name, call.args)
-          FunctionResponsePart(call.name, toolJson)
-        }
-        val toolResponseContent = content(role = "function") {
-          responseParts.forEach { part(it) }
-        }
-        response = chat.sendMessage(toolResponseContent)
-        rounds++
-      }
-
-      val remainingWriteCall = response.functionCalls.firstOrNull { it.name !in READ_ONLY_FUNCTIONS }
-      if (remainingWriteCall != null) {
-        val proposedAction = parseFunctionCall(remainingWriteCall.name, remainingWriteCall.args)
-        val textReply = response.text?.trim() ?: "Ação preparada para confirmação:"
-        Result.success(
-          AdminChatMessage(
+          val textReply = safeResponseText(response) ?: "Ação preparada para confirmação:"
+          return AdminChatMessage(
             id = java.util.UUID.randomUUID().toString(),
             sender = MessageSender.ASSISTANT,
             text = textReply,
             timestamp = CondominioRepository.currentTimeFormatted(),
             proposedAction = proposedAction,
-            functionCallId = remainingWriteCall.name,
+            functionCallId = writeCall.name,
           )
+        }
+
+        lastStage = "execTools[$rounds:${calls.joinToString(",") { it.name }}]"
+        val responseParts = calls.map { call ->
+          val toolJson = executeReadOnlyTool(call.name, call.args)
+          FunctionResponsePart(call.name, toolJson, call.id)
+        }
+        val toolResponseContent = content(role = "user") {
+          responseParts.forEach { part(it) }
+        }
+        lastStage = "sendToolResult[$rounds]"
+        response = chat.sendMessage(toolResponseContent)
+        rounds++
+      }
+
+      lastStage = "finalReply"
+      val remainingWriteCall = response.functionCalls.firstOrNull { it.name !in READ_ONLY_FUNCTIONS }
+      return if (remainingWriteCall != null) {
+        val proposedAction = parseFunctionCall(remainingWriteCall.name, remainingWriteCall.args)
+        val textReply = safeResponseText(response) ?: "Ação preparada para confirmação:"
+        AdminChatMessage(
+          id = java.util.UUID.randomUUID().toString(),
+          sender = MessageSender.ASSISTANT,
+          text = textReply,
+          timestamp = CondominioRepository.currentTimeFormatted(),
+          proposedAction = proposedAction,
+          functionCallId = remainingWriteCall.name,
         )
       } else {
-        val replyText = response.text?.trim() ?: "Não entendi o pedido. Pode especificar?"
-        Result.success(
-          AdminChatMessage(
-            id = java.util.UUID.randomUUID().toString(),
-            sender = MessageSender.ASSISTANT,
-            text = replyText,
-            timestamp = CondominioRepository.currentTimeFormatted(),
-          )
+        val replyText = safeResponseText(response) ?: "Não entendi o pedido. Pode especificar?"
+        AdminChatMessage(
+          id = java.util.UUID.randomUUID().toString(),
+          sender = MessageSender.ASSISTANT,
+          text = replyText,
+          timestamp = CondominioRepository.currentTimeFormatted(),
         )
       }
+    }
+
+    return try {
+      val reply = try {
+        withTimeout(PRIMARY_TIMEOUT_MS) { runWithModel(modelName) }
+      } catch (e: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        if (modelName == FALLBACK_ASSISTANT_MODEL) throw e
+        Log.w(TAG, "Primary admin model '$modelName' timed out at $lastStage; falling back to '$FALLBACK_ASSISTANT_MODEL'", e)
+        withTimeout(FALLBACK_TIMEOUT_MS) { runWithModel(FALLBACK_ASSISTANT_MODEL) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        if (modelName == FALLBACK_ASSISTANT_MODEL || !isTransientAiFailure(e)) throw e
+        Log.w(TAG, "Primary admin model '$modelName' hit transient error at $lastStage; falling back to '$FALLBACK_ASSISTANT_MODEL'", e)
+        withTimeout(FALLBACK_TIMEOUT_MS) { runWithModel(FALLBACK_ASSISTANT_MODEL) }
+      }
+      Result.success(reply)
+    } catch (e: TimeoutCancellationException) {
+      Log.e(TAG, "Gemini admin chat timed out at $lastStage", e)
+      Result.failure(AdminAgentException("O pedido demorou demasiado tempo. Tente novamente. [$lastStage]", e))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.e(TAG, "Gemini admin chat error", e)
-      Result.failure(e)
+      Log.e(TAG, "Gemini admin chat error at $lastStage (${e.javaClass.simpleName}): ${e.message}", e)
+      val lower = e.message?.lowercase().orEmpty()
+      val userMsg = when {
+        "network" in lower || "unavailable" in lower || "connect" in lower ->
+          "Sem ligação. Tente novamente."
+        "429" in lower || "quota" in lower || "resource_exhausted" in lower || "rate" in lower ->
+          "O agente está ocupado. Tente mais tarde."
+        "app check" in lower ->
+          "Erro de verificação App Check. Tente novamente mais tarde."
+        else -> {
+          val cleanMsg = e.message?.replace(Regex("\\s+"), " ")?.trim()?.take(220).orEmpty()
+          val detail = listOfNotNull(
+            lastStage,
+            e.javaClass.simpleName,
+            cleanMsg.takeIf { it.isNotEmpty() },
+          ).joinToString(" | ")
+          "Não foi possível preparar essa ação. [$detail]"
+        }
+      }
+      Result.failure(AdminAgentException(userMsg, e))
     }
   }
 

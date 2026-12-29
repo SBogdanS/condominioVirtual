@@ -86,6 +86,8 @@ interface AvisosRepository {
     emoji: String,
     currentEmoji: String?,
   ): Result<Unit>
+
+  suspend fun deleteAviso(avisoId: String): Result<Unit>
 }
 
 class FirestoreAvisosRepository : AvisosRepository {
@@ -257,12 +259,29 @@ class FirestoreAvisosRepository : AvisosRepository {
       Result.failure(e)
     }
   }
+
+  override suspend fun deleteAviso(avisoId: String): Result<Unit> {
+    if (avisoId.isBlank()) return Result.failure(IllegalArgumentException("Aviso inválido."))
+    return try {
+      firestore.collection("avisos").document(avisoId).delete().await()
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreAvisosRepo", "Failed to delete aviso: $avisoId", e)
+      val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        "Sem permissão para eliminar este aviso (PERMISSION_DENIED). Atualize as regras do Firestore."
+      } else {
+        "Não foi possível eliminar o aviso. Tente novamente."
+      }
+      Result.failure(Exception(message))
+    }
+  }
 }
 
 class FakeAvisosRepository(
   initialAvisos: List<Aviso> = emptyList(),
   var shouldFailPublish: Boolean = false,
   var shouldFailFeed: Boolean = false,
+  var shouldFailDelete: Boolean = false,
 ) : AvisosRepository {
   private val _avisos = MutableStateFlow(initialAvisos)
 
@@ -354,6 +373,14 @@ class FakeAvisosRepository(
         aviso
       }
     }
+    return Result.success(Unit)
+  }
+
+  override suspend fun deleteAviso(avisoId: String): Result<Unit> {
+    if (shouldFailDelete) {
+      return Result.failure(Exception("Não foi possível eliminar o aviso. Tente novamente."))
+    }
+    _avisos.value = _avisos.value.filterNot { it.id == avisoId }
     return Result.success(Unit)
   }
 }

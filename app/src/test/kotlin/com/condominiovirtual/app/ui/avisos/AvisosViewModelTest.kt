@@ -196,4 +196,51 @@ class AvisosViewModelTest {
     assertNull(current.myReaction("RES2"))
     assertEquals(0, current.reactionCounts()["❤️"])
   }
+
+  @Test
+  fun deleteAviso_adminDeletesAndClosesReadersDialog() = runTest {
+    val aviso = Aviso(id = "a1", title = "Aviso 1", body = "Corpo 1", authorName = "Admin", createdAt = Date())
+    val repository = FakeAvisosRepository(initialAvisos = listOf(aviso))
+    val viewModel = AvisosViewModel(repository)
+    advanceUntilIdle()
+
+    val admin = ResidentProfile("Carlos", "R/C", role = "admin", code = "ADM1")
+    viewModel.onAvisoClick(aviso, admin)
+    advanceUntilIdle()
+    assertNotNull(viewModel.uiState.value.selectedAvisoForReaders)
+
+    viewModel.onRequestDeleteAviso("a1")
+    assertEquals("a1", viewModel.uiState.value.avisoPendingDelete?.id)
+
+    viewModel.confirmDeleteAviso(admin)
+    advanceUntilIdle()
+
+    val remaining = (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos
+    assertTrue(remaining.isEmpty())
+    assertNull(viewModel.uiState.value.avisoToDeleteId)
+    assertNull(viewModel.uiState.value.selectedAvisoForReaders)
+    assertNull(viewModel.uiState.value.deleteError)
+  }
+
+  @Test
+  fun deleteAviso_nonAdminBlocked_andFailureShowsError() = runTest {
+    val aviso = Aviso(id = "a1", title = "Aviso 1", body = "Corpo 1", authorName = "Admin", createdAt = Date())
+    val repository = FakeAvisosRepository(initialAvisos = listOf(aviso), shouldFailDelete = true)
+    val viewModel = AvisosViewModel(repository)
+    advanceUntilIdle()
+
+    val resident = ResidentProfile("Maria", "2.º Esq.", role = "resident", code = "RES1")
+    val admin = ResidentProfile("Carlos", "R/C", role = "admin", code = "ADM1")
+
+    viewModel.onRequestDeleteAviso("a1")
+    viewModel.confirmDeleteAviso(resident)
+    advanceUntilIdle()
+    assertEquals(1, (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos.size)
+    assertNull(viewModel.uiState.value.deleteError)
+
+    viewModel.confirmDeleteAviso(admin)
+    advanceUntilIdle()
+    assertEquals(1, (viewModel.uiState.value.feedState as AvisosFeedState.Success).avisos.size)
+    assertNotNull(viewModel.uiState.value.deleteError)
+  }
 }

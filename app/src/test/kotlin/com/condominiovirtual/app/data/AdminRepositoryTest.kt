@@ -99,7 +99,7 @@ class AdminRepositoryTest {
   }
 
   @Test
-  fun resetResidentCode_createsNewCodeAndDeactivatesOld() = runTest {
+  fun resetResidentCode_createsNewCodeAndDeletesOld() = runTest {
     val repo = FakeAdminRepository(
       initialResidents = listOf(
         ResidentProfile("Maria Silva", "2.º Esq.", code = "OLDCODE1", active = true),
@@ -111,8 +111,7 @@ class AdminRepositoryTest {
     val newCode = result.getOrThrow()
     assertTrue(newCode.startsWith("NEWFAKE"))
 
-    val oldProfile = repo.residents.first { it.code == "OLDCODE1" }
-    assertFalse(oldProfile.active)
+    assertTrue(repo.residents.none { it.code == "OLDCODE1" })
 
     val newProfile = repo.residents.first { it.code == newCode }
     assertTrue(newProfile.active)

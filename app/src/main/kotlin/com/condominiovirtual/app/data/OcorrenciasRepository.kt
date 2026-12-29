@@ -2,10 +2,12 @@ package com.condominiovirtual.app.data
 
 import android.util.Log
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import java.util.Date
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,7 @@ data class Ocorrencia(
   val updatedAt: Date? = null,
   val resolvedAt: Date? = null,
   val adminNote: String = "",
+  val reactions: Map<String, String> = emptyMap(),
 ) {
   val categoryDisplayName: String
     get() = when (category) {
@@ -73,6 +76,24 @@ data class Ocorrencia(
     val remainingMs = ADMIN_DELETE_AFTER_MS - (nowMs - resolvedAt.time)
     if (remainingMs <= 0L) return 0
     return ((remainingMs + DAY_MS - 1L) / DAY_MS).toInt()
+  }
+
+  fun myReaction(code: String): String? {
+    if (code.isBlank()) return null
+    return reactions[code]
+  }
+
+  fun reactionCounts(): Map<String, Int> {
+    val counts = LinkedHashMap<String, Int>()
+    for (emoji in AVISO_REACTION_EMOJIS) {
+      counts[emoji] = 0
+    }
+    for (emoji in reactions.values) {
+      if (emoji in counts) {
+        counts[emoji] = (counts[emoji] ?: 0) + 1
+      }
+    }
+    return counts
   }
 
   companion object {
@@ -124,6 +145,13 @@ interface OcorrenciasRepository {
   suspend fun deleteOcorrencia(
     id: String,
     hasPhoto: Boolean,
+  ): Result<Unit>
+
+  suspend fun toggleReaction(
+    ocorrenciaId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
   ): Result<Unit>
 }
 
@@ -340,7 +368,42 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
     }
   }
 
+  override suspend fun toggleReaction(
+    ocorrenciaId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
+  ): Result<Unit> {
+    val code = residentCode.trim()
+    if (ocorrenciaId.isBlank() || code.isBlank() || emoji !in AVISO_REACTION_EMOJIS) {
+      return Result.failure(IllegalArgumentException("Reação inválida."))
+    }
+
+    return try {
+      val docRef = firestore.collection("ocorrencias").document(ocorrenciaId)
+      if (currentEmoji == emoji) {
+        docRef.update(FieldPath.of("reactions", code), FieldValue.delete()).await()
+      } else {
+        docRef.set(mapOf("reactions" to mapOf(code to emoji)), SetOptions.merge()).await()
+      }
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Log.e("FirestoreOcorrencias", "Failed to toggle reaction on ocorrencia $ocorrenciaId", e)
+      Result.failure(e)
+    }
+  }
+
   private fun parseOcorrencia(id: String, map: Map<String, Any>): Ocorrencia {
+    val rawReactions = map["reactions"] as? Map<*, *>
+    val reactionsMap = buildMap<String, String> {
+      rawReactions?.forEach { (key, value) ->
+        val code = key as? String ?: return@forEach
+        val emoji = value as? String ?: return@forEach
+        if (emoji in AVISO_REACTION_EMOJIS) {
+          put(code, emoji)
+        }
+      }
+    }
     return Ocorrencia(
       id = id,
       category = map["category"] as? String ?: "",
@@ -356,6 +419,7 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       updatedAt = (map["updatedAt"] as? Timestamp)?.toDate(),
       resolvedAt = (map["resolvedAt"] as? Timestamp)?.toDate(),
       adminNote = map["adminNote"] as? String ?: "",
+      reactions = reactionsMap,
     )
   }
 
@@ -508,6 +572,32 @@ class FakeOcorrenciasRepository(
     _ocorrencias.value = _ocorrencias.value.filterNot { it.id == id }
     if (hasPhoto) {
       _fotos.remove(id)
+    }
+    return Result.success(Unit)
+  }
+
+  override suspend fun toggleReaction(
+    ocorrenciaId: String,
+    residentCode: String,
+    emoji: String,
+    currentEmoji: String?,
+  ): Result<Unit> {
+    val code = residentCode.trim()
+    if (code.isBlank() || emoji !in AVISO_REACTION_EMOJIS) {
+      return Result.failure(IllegalArgumentException("Reação inválida."))
+    }
+    _ocorrencias.value = _ocorrencias.value.map { item ->
+      if (item.id == ocorrenciaId) {
+        val updated = item.reactions.toMutableMap()
+        if (currentEmoji == emoji) {
+          updated.remove(code)
+        } else {
+          updated[code] = emoji
+        }
+        item.copy(reactions = updated)
+      } else {
+        item
+      }
     }
     return Result.success(Unit)
   }

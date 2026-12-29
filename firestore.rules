@@ -58,7 +58,8 @@ service cloud.firestore {
         && request.resource.data.role == 'resident';
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
-      allow delete: if false;
+      allow delete: if isAdmin()
+        && resource.data.get('role', '') != 'admin';
     }
 
     match /users/{uid} {
@@ -109,7 +110,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /ocorrencias/{id} {
@@ -139,6 +140,14 @@ service cloud.firestore {
         && request.resource.data.description.size() <= 1000
         && request.resource.data.urgent is bool
         && request.resource.data.updatedAt == request.time
+      ) || (
+        isResident()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        && request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([myCode()])
+        && (
+          !(myCode() in request.resource.data.get('reactions', {}))
+          || request.resource.data.get('reactions', {})[myCode()] in ['👍', '❤️', '👌', '🙏', '👀']
+        )
       );
       allow delete: if (
         isResident()
