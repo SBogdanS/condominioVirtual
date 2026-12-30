@@ -1,13 +1,14 @@
 package com.condominiovirtual.app.data
 
 import com.condominiovirtual.app.util.InvitationCodeGenerator
-import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 interface AdminRepository {
@@ -23,13 +24,9 @@ interface AdminRepository {
 }
 
 class FirestoreAdminRepository(
-  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+  private val onAccessDenied: suspend () -> Unit = {},
 ) : AdminRepository {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
-
-  private companion object {
-    const val DELETE_BATCH_CHUNK_SIZE = 450
-  }
 
   override suspend fun createResident(name: String, apartment: String): Result<String> {
     val trimmedName = name.trim()
@@ -195,101 +192,70 @@ class FirestoreAdminRepository(
   }
 
   override suspend fun deleteResident(code: String, name: String, apartment: String): Result<Unit> {
-    val trimmedCode = code.trim()
-    if (trimmedCode.isEmpty()) {
-      return Result.failure(IllegalArgumentException("Código de morador inválido."))
-    }
-
     return try {
-      val residentRef = firestore.collection("residents").document(trimmedCode)
-      val residentDoc = residentRef.get().await()
-      if (!residentDoc.exists()) {
-        return Result.failure(Exception("Morador não encontrado."))
-      }
-      val role = residentDoc.getString("role") ?: "resident"
+      val resDoc = firestore.collection("residents").document(code).get().await()
+      if (!resDoc.exists()) return Result.failure(Exception("Morador não encontrado."))
+      val role = resDoc.getString("role") ?: "resident"
       if (role == "admin") {
-        return Result.failure(Exception("Não é possível eliminar contas de administradores."))
+        return Result.failure(Exception("Não é possível eliminar administradores."))
       }
 
-      val refsToDelete = LinkedHashMap<String, DocumentReference>()
-      // First batch must delete residents/{code} so !existsAfter(...) holds for ocorrencias/ocorrenciasFotos.
-      refsToDelete[residentRef.path] = residentRef
+      val trimmedCode = code.trim()
+      val usersSnapshot = firestore.collection("users").whereEqualTo("residentCode", trimmedCode).get().await()
+      val occSnapshot = firestore.collection("ocorrencias").whereEqualTo("residentCode", trimmedCode).get().await()
+      val photoIds = occSnapshot.documents.map { it.id }
 
+      val photoDocs = coroutineScope {
+        photoIds.map { id ->
+          async {
+            val pDoc = firestore.collection("ocorrenciasFotos").document(id).get().await()
+            if (pDoc.exists()) pDoc.reference else null
+          }
+        }.awaitAll().filterNotNull()
+      }
+
+      val avisosSnapshot = firestore.collection("avisos").get().await()
+      val allOcorrenciasSnapshot = firestore.collection("ocorrencias").get().await()
+
+      val batch = firestore.batch()
+      val resRef = firestore.collection("residents").document(trimmedCode)
       val bindingRef = firestore.collection("bindings").document(trimmedCode)
-      refsToDelete[bindingRef.path] = bindingRef
+      val logRef = firestore.collection("adminLog").document()
 
-      val usersSnap = firestore.collection("users")
-        .whereEqualTo("residentCode", trimmedCode)
-        .get()
-        .await()
-      usersSnap.documents.forEach { doc ->
-        refsToDelete[doc.reference.path] = doc.reference
-      }
+      batch.delete(resRef)
+      batch.delete(bindingRef)
 
-      val cleanupOps = mutableListOf<(WriteBatch) -> Unit>()
+      usersSnapshot.documents.forEach { batch.delete(it.reference) }
+      occSnapshot.documents.forEach { batch.delete(it.reference) }
+      photoDocs.forEach { batch.delete(it) }
 
-      val allOccSnap = firestore.collection("ocorrencias").get().await()
-      allOccSnap.documents.forEach { doc ->
-        if (doc.getString("residentCode") == trimmedCode) {
-          refsToDelete[doc.reference.path] = doc.reference
-          if (doc.getBoolean("hasPhoto") == true) {
-            val photoRef = firestore.collection("ocorrenciasFotos").document(doc.id)
-            refsToDelete[photoRef.path] = photoRef
-          }
-        } else {
-          val reactions = doc.get("reactions") as? Map<*, *>
-          if (reactions?.containsKey(trimmedCode) == true) {
-            val occRef = doc.reference
-            cleanupOps.add { batch ->
-              batch.update(occRef, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
-            }
-          }
+      avisosSnapshot.documents.forEach { doc ->
+        val ref = doc.reference
+        val readByMap = doc.get("readBy") as? Map<*, *>
+        val reactionsMap = doc.get("reactions") as? Map<*, *>
+        if (readByMap != null && readByMap.containsKey(trimmedCode)) {
+          batch.update(ref, FieldPath.of("readBy", trimmedCode), FieldValue.delete())
+        }
+        if (reactionsMap != null && reactionsMap.containsKey(trimmedCode)) {
+          batch.update(ref, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
         }
       }
 
-      val fotosSnap = firestore.collection("ocorrenciasFotos")
-        .whereEqualTo("residentCode", trimmedCode)
-        .get()
-        .await()
-      fotosSnap.documents.forEach { doc ->
-        refsToDelete[doc.reference.path] = doc.reference
-      }
-
-      val allAvisosSnap = firestore.collection("avisos").get().await()
-      allAvisosSnap.documents.forEach { doc ->
-        val hasReadBy = (doc.get("readBy") as? Map<*, *>)?.containsKey(trimmedCode) == true
-        val hasReaction = (doc.get("reactions") as? Map<*, *>)?.containsKey(trimmedCode) == true
-        val avisoRef = doc.reference
-        when {
-          hasReadBy && hasReaction -> cleanupOps.add { batch ->
-            batch.update(
-              avisoRef,
-              FieldPath.of("readBy", trimmedCode), FieldValue.delete(),
-              FieldPath.of("reactions", trimmedCode), FieldValue.delete(),
-            )
-          }
-          hasReadBy -> cleanupOps.add { batch ->
-            batch.update(avisoRef, FieldPath.of("readBy", trimmedCode), FieldValue.delete())
-          }
-          hasReaction -> cleanupOps.add { batch ->
-            batch.update(avisoRef, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
-          }
+      allOcorrenciasSnapshot.documents.forEach { doc ->
+        val ref = doc.reference
+        val reactionsMap = doc.get("reactions") as? Map<*, *>
+        if (reactionsMap != null && reactionsMap.containsKey(trimmedCode)) {
+          batch.update(ref, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
         }
       }
 
-      val allOps = mutableListOf<(WriteBatch) -> Unit>()
-      refsToDelete.values.forEach { ref ->
-        allOps.add { batch -> batch.delete(ref) }
-      }
-      allOps.addAll(cleanupOps)
+      batch.set(logRef, hashMapOf(
+        "action" to "deleteResident",
+        "summary" to "Eliminada conta de morador e respetivos dados (RGPD)",
+        "createdAt" to FieldValue.serverTimestamp(),
+      ))
 
-      allOps.chunked(DELETE_BATCH_CHUNK_SIZE).forEach { chunk ->
-        val batch = firestore.batch()
-        chunk.forEach { op -> op(batch) }
-        batch.commit().await()
-      }
-
-      writeLog("deleteResident", "Eliminada conta de morador e respetivos dados (RGPD)")
+      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -381,12 +347,13 @@ class FirestoreAdminRepository(
 
 class FakeAdminRepository(
   initialResidents: List<ResidentProfile> = emptyList(),
-  var shouldFail: Boolean = false,
   initialBoundCodes: Set<String> = emptySet(),
+  var shouldFail: Boolean = false,
 ) : AdminRepository {
   private val _residents = mutableListOf<ResidentProfile>().apply { addAll(initialResidents) }
   val residents: List<ResidentProfile> get() = _residents
-  val boundCodes = mutableSetOf<String>().apply { addAll(initialBoundCodes) }
+  private val _boundCodes = mutableSetOf<String>().apply { addAll(initialBoundCodes) }
+  val boundCodes: Set<String> get() = _boundCodes
   val logs = mutableListOf<Pair<String, String>>()
   val knowledgeBase = mutableMapOf<String, String>()
   var whatsappUrl: String = ""
@@ -399,7 +366,7 @@ class FakeAdminRepository(
     if (trimmedApartment.isEmpty() || trimmedApartment.length > 40) return Result.failure(IllegalArgumentException("Apartamento inválido."))
 
     val code = "FAKE${_residents.size + 1}"
-    val profile = ResidentProfile(trimmedName, trimmedApartment, role = "resident", code = code, active = true)
+    val profile = ResidentProfile(trimmedName, trimmedApartment, role = "resident", code = code, active = true, bound = false)
     _residents.add(profile)
     writeLog("addResident", "Criado morador $trimmedName, $trimmedApartment")
     return Result.success(code)
@@ -413,7 +380,7 @@ class FakeAdminRepository(
       val nMatch = trimmedName.isEmpty() || res.name.lowercase().contains(trimmedName)
       val aMatch = trimmedApartment.isEmpty() || resAptClean.contains(trimmedApartment)
       nMatch && aMatch
-    }
+    }.map { it.copy(bound = it.code in _boundCodes) }
     return Result.success(matches)
   }
 
@@ -440,7 +407,7 @@ class FakeAdminRepository(
     }
     val newCode = "NEWFAKE${_residents.size + 1}"
     _residents.removeAt(index)
-    boundCodes.remove(oldCode)
+    _boundCodes.remove(oldCode)
     val newProfile = current.copy(code = newCode, active = true, bound = false)
     _residents.add(newProfile)
     writeLog("resetResidentCode", "Gerado novo código e eliminado o registo anterior de ${name.trim()}, ${apartment.trim()}")
@@ -451,13 +418,13 @@ class FakeAdminRepository(
     if (shouldFail) return Result.failure(Exception("Erro ao libertar telemóvel."))
     val index = _residents.indexOfFirst { it.code == code }
     if (index == -1) return Result.failure(Exception("Morador não encontrado."))
-    val current = _residents[index]
-    if (current.role == "admin") {
+    val resident = _residents[index]
+    if (resident.role == "admin") {
       return Result.failure(Exception("Não é possível libertar o telemóvel de administradores."))
     }
-    boundCodes.remove(code)
-    _residents[index] = current.copy(bound = false)
-    writeLog("unbindDevice", "Libertado o telemóvel de ${current.name}, ${current.apartment}")
+    _boundCodes.remove(code)
+    _residents[index] = resident.copy(bound = false)
+    writeLog("unbindDevice", "Libertado o telemóvel de ${resident.name}, ${resident.apartment}")
     return Result.success(Unit)
   }
 
@@ -467,10 +434,10 @@ class FakeAdminRepository(
     if (index == -1) return Result.failure(Exception("Morador não encontrado."))
     val current = _residents[index]
     if (current.role == "admin") {
-      return Result.failure(Exception("Não é possível eliminar contas de administradores."))
+      return Result.failure(Exception("Não é possível eliminar administradores."))
     }
     _residents.removeAt(index)
-    boundCodes.remove(code)
+    _boundCodes.remove(code)
     writeLog("deleteResident", "Eliminada conta de morador e respetivos dados (RGPD)")
     return Result.success(Unit)
   }
@@ -488,11 +455,10 @@ class FakeAdminRepository(
   }
 
   override suspend fun setWhatsappUrl(url: String): Result<Unit> {
-    val trimmedUrl = url.trim()
-    if (!trimmedUrl.startsWith("https://chat.whatsapp.com/")) {
+    if (!url.trim().startsWith("https://chat.whatsapp.com/")) {
       return Result.failure(IllegalArgumentException("URL inválido."))
     }
-    whatsappUrl = trimmedUrl
+    whatsappUrl = url.trim()
     writeLog("setWhatsappUrl", "Atualizada ligação do WhatsApp")
     return Result.success(Unit)
   }

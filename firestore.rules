@@ -131,8 +131,7 @@ service cloud.firestore {
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 2000
         && request.resource.data.createdAt == request.time;
-      allow update: if (
-        isResident()
+      allow update: if isResident()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'reactions'])
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['readBy'])
@@ -147,25 +146,7 @@ service cloud.firestore {
               || request.resource.data.get('reactions', {})[myCode()] in ['👍', '❤️', '👌', '🙏', '👀']
             )
           )
-        )
-      ) || (
-        isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'reactions'])
-        && (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['readBy'])
-          || (
-            request.resource.data.get('readBy', {}).diff(resource.data.get('readBy', {})).addedKeys().size() == 0
-            && request.resource.data.get('readBy', {}).diff(resource.data.get('readBy', {})).changedKeys().size() == 0
-          )
-        )
-        && (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions'])
-          || (
-            request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).addedKeys().size() == 0
-            && request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).changedKeys().size() == 0
-          )
-        )
-      );
+        );
       allow delete: if isAdmin();
     }
 
@@ -204,11 +185,6 @@ service cloud.firestore {
           !(myCode() in request.resource.data.get('reactions', {}))
           || request.resource.data.get('reactions', {})[myCode()] in ['👍', '❤️', '👌', '🙏', '👀']
         )
-      ) || (
-        isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
-        && request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).addedKeys().size() == 0
-        && request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).changedKeys().size() == 0
       );
       allow delete: if (
         isResident()
