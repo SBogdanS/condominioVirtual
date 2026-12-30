@@ -27,6 +27,7 @@ class AdminAgentRepositoryTest {
     assertTrue(instruction.contains("setResidentActive"))
     assertTrue(instruction.contains("resetResidentCode"))
     assertTrue(instruction.contains("unbindDevice"))
+    assertTrue(instruction.contains("deleteResident"))
     assertTrue(instruction.contains("vinculado"))
     assertTrue(instruction.contains("saveKnowledge"))
     assertTrue(instruction.contains("setWhatsappUrl"))
@@ -154,5 +155,22 @@ class AdminAgentRepositoryTest {
     assertEquals("model" to "Aqui está.", cleaned[1])
     assertEquals("user" to "Primeira pergunta\nSegunda pergunta", cleaned[2])
     assertEquals("model" to "Resposta.", cleaned[3])
+  }
+
+  @Test
+  fun residentsResponse_respectsShareNamesFlag() {
+    val residents = listOf(
+      ResidentProfile("Maria Silva", "2.º Esq.", role = "resident", code = "SECRET1", active = true, bound = true),
+    )
+
+    val withNames = AdminReadToolFormatter.residentsResponse(residents, shareNames = true)
+    val objWith = withNames["residents"]?.jsonArray?.first()?.jsonObject
+    assertEquals("Maria Silva", objWith?.get("name")?.jsonPrimitive?.content)
+
+    val withoutNames = AdminReadToolFormatter.residentsResponse(residents, shareNames = false)
+    val objWithout = withoutNames["residents"]?.jsonArray?.first()?.jsonObject
+    assertEquals(null, objWithout?.get("name"))
+    assertEquals("2.º Esq.", objWithout?.get("apartment")?.jsonPrimitive?.content)
+    assertFalse(withoutNames.toString().contains("Maria Silva"))
   }
 }

@@ -310,6 +310,13 @@ private fun ChatComposerBar(
         )
       }
 
+      Text(
+        text = "As mensagens são processadas pelo Google Gemini. Não partilhe dados pessoais sensíveis.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+      )
+
       Row(
         modifier = Modifier
           .fillMaxWidth()

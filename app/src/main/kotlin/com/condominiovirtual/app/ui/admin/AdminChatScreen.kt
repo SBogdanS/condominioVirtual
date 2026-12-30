@@ -435,6 +435,7 @@ private fun ConfirmationActionCard(
         is ProposedAction.SetResidentActive -> "${if (action.active) "Ativar" else "Desativar"} morador: ${action.name}, ${action.apartment}"
         is ProposedAction.ResetResidentCode -> "Gerar novo código para ${action.name}, ${action.apartment}. O registo com o código antigo será eliminado automaticamente."
         is ProposedAction.UnbindDevice -> "Libertar o telemóvel de ${action.name}, ${action.apartment}? O telemóvel atual perderá o acesso."
+        is ProposedAction.DeleteResident -> "Eliminar o morador ${action.name}, ${action.apartment}, e todos os seus dados (ocorrências e fotografias)? Esta ação não pode ser desfeita."
         is ProposedAction.SaveKnowledge -> "Guardar documento: ${action.title}"
         is ProposedAction.SetWhatsappUrl -> "Atualizar ligação do WhatsApp: ${action.url}"
         is ProposedAction.PublishAviso -> "Publicar aviso: ${action.title}"
@@ -556,6 +557,13 @@ private fun AdminChatComposerBar(
           modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
       }
+
+      Text(
+        text = "As mensagens são processadas pelo Google Gemini. Não partilhe dados pessoais sensíveis.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+      )
 
       Row(
         modifier = Modifier

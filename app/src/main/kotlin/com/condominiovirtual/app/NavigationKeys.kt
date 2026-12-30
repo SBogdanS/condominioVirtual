@@ -18,3 +18,5 @@ import kotlinx.serialization.Serializable
 @Serializable data class OcorrenciaDetailRoute(val id: String) : NavKey
 
 @Serializable data object AdminRoute : NavKey
+
+@Serializable data object PrivacyRoute : NavKey

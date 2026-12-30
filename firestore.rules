@@ -41,7 +41,7 @@ service cloud.firestore {
     }
 
     match /config/{id} {
-      allow read: if isResident();
+      allow read: if id == 'privacy' || isResident();
       allow create: if isAdmin() && id == 'app'
         && request.resource.data.keys().hasOnly(['whatsappGroupUrl'])
         && request.resource.data.whatsappGroupUrl is string
@@ -73,7 +73,7 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['residentCode', 'deviceHash'])
         && request.resource.data.residentCode is string
@@ -88,7 +88,8 @@ service cloud.firestore {
           (!exists(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode))
             && getAfter(/databases/$(database)/documents/bindings/$(request.resource.data.residentCode)).data.deviceHash == request.resource.data.deviceHash)
         );
-      allow delete: if false;
+      allow delete: if isAdmin()
+        && resource.data.get('residentCode', '') != myCode();
     }
 
     match /bindings/{code} {
@@ -193,6 +194,11 @@ service cloud.firestore {
         isAdmin()
         && resource.data.status == 'resolvida'
         && resource.data.get('resolvedAt', request.time) <= request.time - duration.value(7, 'd')
+      ) || (
+        isAdmin()
+        && resource.data.residentCode is string
+        && resource.data.residentCode.size() > 0
+        && !existsAfter(/databases/$(database)/documents/residents/$(resource.data.residentCode))
       );
     }
 
@@ -214,6 +220,11 @@ service cloud.firestore {
         isAdmin()
         && get(/databases/$(database)/documents/ocorrencias/$(id)).data.status == 'resolvida'
         && get(/databases/$(database)/documents/ocorrencias/$(id)).data.get('resolvedAt', request.time) <= request.time - duration.value(7, 'd')
+      ) || (
+        isAdmin()
+        && resource.data.residentCode is string
+        && resource.data.residentCode.size() > 0
+        && !existsAfter(/databases/$(database)/documents/residents/$(resource.data.residentCode))
       );
     }
 

@@ -9,10 +9,12 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 val AVISO_REACTION_EMOJIS: List<String> = listOf("👍", "❤️", "👌", "🙏", "👀")
@@ -90,7 +92,9 @@ interface AvisosRepository {
   suspend fun deleteAviso(avisoId: String): Result<Unit>
 }
 
-class FirestoreAvisosRepository : AvisosRepository {
+class FirestoreAvisosRepository(
+  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+) : AvisosRepository {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
 
   override fun getAvisosFeed(): Flow<AvisosFeedState> = callbackFlow {
@@ -104,8 +108,10 @@ class FirestoreAvisosRepository : AvisosRepository {
       if (error != null) {
         Log.e("FirestoreAvisosRepo", "Failed to load avisos: ${error.code}", error)
         val message = when (error.code) {
-          FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+          FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+            launch { onAccessDenied() }
             "Não foi possível carregar os avisos (PERMISSION_DENIED). Verifique as regras do Firestore."
+          }
           FirebaseFirestoreException.Code.UNAVAILABLE ->
             "Não foi possível carregar os avisos (UNAVAILABLE). Verifique a ligação à internet."
           FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
@@ -209,7 +215,10 @@ class FirestoreAvisosRepository : AvisosRepository {
         )
       }
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreAvisosRepo", "Failed to publish aviso", e)
       Result.failure(Exception("Não foi possível publicar o aviso. Tente novamente."))
     }
@@ -229,7 +238,10 @@ class FirestoreAvisosRepository : AvisosRepository {
         .set(mapOf("readBy" to mapOf(code to entry)), SetOptions.merge())
         .await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreAvisosRepo", "Failed to mark aviso read: $avisoId", e)
       Result.failure(e)
     }
@@ -254,7 +266,10 @@ class FirestoreAvisosRepository : AvisosRepository {
         docRef.set(mapOf("reactions" to mapOf(code to emoji)), SetOptions.merge()).await()
       }
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreAvisosRepo", "Failed to toggle reaction on aviso: $avisoId", e)
       Result.failure(e)
     }
@@ -265,7 +280,10 @@ class FirestoreAvisosRepository : AvisosRepository {
     return try {
       firestore.collection("avisos").document(avisoId).delete().await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreAvisosRepo", "Failed to delete aviso: $avisoId", e)
       val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
         "Sem permissão para eliminar este aviso (PERMISSION_DENIED). Atualize as regras do Firestore."

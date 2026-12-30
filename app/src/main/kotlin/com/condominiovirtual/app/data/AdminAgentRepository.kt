@@ -46,6 +46,9 @@ sealed interface ProposedAction {
   data class UnbindDevice(val name: String, val apartment: String) : ProposedAction {
     override val functionName: String get() = "unbindDevice"
   }
+  data class DeleteResident(val name: String, val apartment: String) : ProposedAction {
+    override val functionName: String get() = "deleteResident"
+  }
   data class SaveKnowledge(val title: String, val text: String) : ProposedAction {
     override val functionName: String get() = "saveKnowledge"
   }
@@ -88,6 +91,7 @@ object AdminSystemInstructionBuilder {
       - setResidentActive(name, apartment, active)
       - resetResidentCode(name, apartment)
       - unbindDevice(name, apartment) — liberta o telemóvel vinculado de um morador (nunca aplicar a administradores)
+      - deleteResident(name, apartment) — elimina definitivamente um morador e todos os seus dados (RGPD; nunca aplicar a administradores)
       - saveKnowledge(title, text)
       - setWhatsappUrl(url)
       - publishAviso(title, body)
@@ -282,6 +286,15 @@ class FirebaseAdminAgentRepository(
     ),
   )
 
+  private val deleteResidentFunction = FunctionDeclaration(
+    name = "deleteResident",
+    description = "Elimina definitivamente um morador e todos os seus dados (cartão, vinculação, ocorrências e fotografias) em cumprimento do direito ao apagamento (RGPD). Não aplicar a administradores.",
+    parameters = mapOf(
+      "name" to Schema.string("Nome do morador"),
+      "apartment" to Schema.string("Apartamento do morador"),
+    ),
+  )
+
   private val saveKnowledgeFunction = FunctionDeclaration(
     name = "saveKnowledge",
     description = "Cria ou atualiza um documento na base de conhecimento do condomínio em português europeu.",
@@ -379,6 +392,7 @@ class FirebaseAdminAgentRepository(
         setResidentActiveFunction,
         resetResidentCodeFunction,
         unbindDeviceFunction,
+        deleteResidentFunction,
         saveKnowledgeFunction,
         setWhatsappUrlFunction,
         publishAvisoFunction,
@@ -592,6 +606,11 @@ class FirebaseAdminAgentRepository(
         val resName = getString("name")
         val apt = getString("apartment")
         if (resName.isNotEmpty() && apt.isNotEmpty()) ProposedAction.UnbindDevice(resName, apt) else null
+      }
+      "deleteResident" -> {
+        val resName = getString("name")
+        val apt = getString("apartment")
+        if (resName.isNotEmpty() && apt.isNotEmpty()) ProposedAction.DeleteResident(resName, apt) else null
       }
       "saveKnowledge" -> {
         val title = getString("title")

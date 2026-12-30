@@ -31,7 +31,9 @@ interface AssistantRepository {
   ): Result<String>
 }
 
-class FirebaseAssistantRepository : AssistantRepository {
+class FirebaseAssistantRepository(
+  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+) : AssistantRepository {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
   private var cachedSystemInstruction: String? = null
   private var cachedModelName: String? = null
@@ -116,6 +118,7 @@ class FirebaseAssistantRepository : AssistantRepository {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.w(TAG, "Failed to load config/app", e)
       DEFAULT_ASSISTANT_MODEL
     }
@@ -133,6 +136,7 @@ class FirebaseAssistantRepository : AssistantRepository {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to load knowledge base", e)
       emptyList()
     }
@@ -155,6 +159,7 @@ class FirebaseAssistantRepository : AssistantRepository {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.w(TAG, "Failed to load avisos for resident assistant", e)
       emptyList()
     }
@@ -180,6 +185,7 @@ class FirebaseAssistantRepository : AssistantRepository {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.w(TAG, "Failed to load ocorrencias for resident assistant", e)
       emptyList()
     }

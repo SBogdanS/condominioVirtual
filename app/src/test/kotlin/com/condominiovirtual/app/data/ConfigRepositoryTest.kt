@@ -53,4 +53,16 @@ class ConfigRepositoryTest {
     assertTrue(result.isFailure)
     assertEquals("Sem ligação.", result.exceptionOrNull()?.message)
   }
+
+  @Test
+  fun getPrivacyPolicy_returnsConfiguredOrNullOrError() = runTest {
+    val withText = FakeConfigRepository(privacyResult = Result.success("Texto RGPD"))
+    assertEquals("Texto RGPD", withText.getPrivacyPolicy().getOrNull())
+
+    val empty = FakeConfigRepository(privacyResult = Result.success(null))
+    assertNull(empty.getPrivacyPolicy().getOrNull())
+
+    val failing = FakeConfigRepository(privacyResult = Result.failure(Exception("Erro")))
+    assertTrue(failing.getPrivacyPolicy().isFailure)
+  }
 }

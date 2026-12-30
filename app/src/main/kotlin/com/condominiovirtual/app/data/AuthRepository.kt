@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 data class ResidentProfile(
@@ -45,6 +47,13 @@ object AuthMessages {
     "Este código já está a ser utilizado noutro telemóvel. Peça à administração para o libertar."
   const val SESSION_ENDED =
     "A sua sessão foi terminada. Contacte a administração."
+
+  fun isPermissionDenied(error: Throwable?): Boolean {
+    if (error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+      return true
+    }
+    return error?.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+  }
 }
 
 interface AuthRepository {
@@ -54,6 +63,7 @@ interface AuthRepository {
   suspend fun checkAutoLogin()
   suspend fun loginWithInvitationCode(code: String): LoginResult
   suspend fun logout()
+  suspend fun handleAccessDenied()
 }
 
 class FirebaseAuthRepository(
@@ -62,6 +72,7 @@ class FirebaseAuthRepository(
 ) : AuthRepository {
   private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
+  private val accessProbeMutex = Mutex()
 
   private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
   override val authState: StateFlow<AuthState> = _authState.asStateFlow()
@@ -214,6 +225,21 @@ class FirebaseAuthRepository(
     _authState.value = AuthState.LoggedOut
   }
 
+  override suspend fun handleAccessDenied() {
+    accessProbeMutex.withLock {
+      if (auth.currentUser == null || _authState.value !is AuthState.LoggedIn) return
+      try {
+        firestore.collection("config").document("app").get().await()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        if (isPermissionDenied(e)) {
+          endSessionWithNotice()
+        }
+      }
+    }
+  }
+
   private fun endSessionWithNotice() {
     safeSignOut()
     sessionCacheStore.clear()
@@ -254,8 +280,11 @@ class FakeAuthRepository(
   private val sessionCacheStore: SessionCacheStore = InMemorySessionCacheStore(),
   val bindings: MutableMap<String, String> = mutableMapOf(),
   var simulateAutoLoginPermissionDenied: Boolean = false,
+  var simulateProbePermissionDenied: Boolean = false,
   var simulateNetworkError: Boolean = false,
 ) : AuthRepository {
+  var handleAccessDeniedCalls: Int = 0
+    private set
   private val _authState = MutableStateFlow(initialState)
   override val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -335,5 +364,16 @@ class FakeAuthRepository(
     sessionCacheStore.clear()
     _sessionNotice.value = null
     _authState.value = AuthState.LoggedOut
+  }
+
+  override suspend fun handleAccessDenied() {
+    handleAccessDeniedCalls++
+    if (_authState.value !is AuthState.LoggedIn) return
+    if (simulateNetworkError) return
+    if (simulateProbePermissionDenied || simulateAutoLoginPermissionDenied) {
+      sessionCacheStore.clear()
+      _sessionNotice.value = AuthMessages.SESSION_ENDED
+      _authState.value = AuthState.LoggedOut
+    }
   }
 }

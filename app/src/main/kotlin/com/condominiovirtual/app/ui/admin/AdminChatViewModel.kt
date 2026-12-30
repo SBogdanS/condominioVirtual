@@ -247,6 +247,46 @@ class AdminChatViewModel(
             }
           }
         }
+        is ProposedAction.DeleteResident -> {
+          val searchResult = adminRepository.findResidents(action.name, action.apartment)
+          val matches = searchResult.getOrDefault(emptyList())
+          if (matches.isEmpty()) {
+            _uiState.update { it.copy(isAgentTyping = false, ambiguousNotice = "Morador não encontrado.") }
+            sendAgentResult("deleteResident", "not_found")
+          } else if (matches.size > 1) {
+            val notice = "Encontrados ${matches.size} moradores com este nome/apartamento. Seja mais específico."
+            _uiState.update { it.copy(isAgentTyping = false, ambiguousNotice = notice) }
+            sendAgentResult("deleteResident", "ambiguous")
+          } else {
+            val target = matches.first()
+            if (target.isAdmin) {
+              _uiState.update {
+                it.copy(
+                  isAgentTyping = false,
+                  ambiguousNotice = "Não é possível eliminar contas de administradores.",
+                )
+              }
+              sendAgentResult("deleteResident", "error")
+            } else {
+              val deleteResult = adminRepository.deleteResident(target.code, target.name, target.apartment)
+              deleteResult.fold(
+                onSuccess = {
+                  _uiState.update { it.copy(isAgentTyping = false) }
+                  sendAgentResult("deleteResident", "ok")
+                },
+                onFailure = { error ->
+                  _uiState.update {
+                    it.copy(
+                      isAgentTyping = false,
+                      ambiguousNotice = error.message,
+                    )
+                  }
+                  sendAgentResult("deleteResident", "error")
+                },
+              )
+            }
+          }
+        }
         is ProposedAction.SaveKnowledge -> {
           val result = adminRepository.saveKnowledge(action.title, action.text)
           _uiState.update { it.copy(isAgentTyping = false) }

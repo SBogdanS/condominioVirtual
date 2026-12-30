@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.condominiovirtual.app.NOTIFICATION_INTERVAL_MINUTES
 import com.google.firebase.messaging.FirebaseMessaging
 import java.util.concurrent.TimeUnit
 
@@ -22,7 +23,10 @@ object NotificationScheduler {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-      val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(15, TimeUnit.MINUTES)
+      val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(
+        NOTIFICATION_INTERVAL_MINUTES.toLong(),
+        TimeUnit.MINUTES,
+      )
         .setConstraints(constraints)
         .build()
 

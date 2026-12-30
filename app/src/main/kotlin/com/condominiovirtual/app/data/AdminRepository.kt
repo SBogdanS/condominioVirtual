@@ -1,9 +1,11 @@
 package com.condominiovirtual.app.data
 
 import com.condominiovirtual.app.util.InvitationCodeGenerator
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 interface AdminRepository {
@@ -12,13 +14,20 @@ interface AdminRepository {
   suspend fun setResidentActive(code: String, active: Boolean): Result<Unit>
   suspend fun resetResidentCode(oldCode: String, name: String, apartment: String): Result<String>
   suspend fun unbindDevice(code: String): Result<Unit>
+  suspend fun deleteResident(code: String, name: String, apartment: String): Result<Unit>
   suspend fun saveKnowledge(title: String, text: String): Result<Unit>
   suspend fun setWhatsappUrl(url: String): Result<Unit>
   suspend fun writeLog(action: String, summary: String): Result<Unit>
 }
 
-class FirestoreAdminRepository : AdminRepository {
+class FirestoreAdminRepository(
+  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+) : AdminRepository {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
+
+  private companion object {
+    const val DELETE_BATCH_CHUNK_SIZE = 450
+  }
 
   override suspend fun createResident(name: String, apartment: String): Result<String> {
     val trimmedName = name.trim()
@@ -163,7 +172,83 @@ class FirestoreAdminRepository : AdminRepository {
       ))
       batch.commit().await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
+      Result.failure(e)
+    }
+  }
+
+  override suspend fun deleteResident(code: String, name: String, apartment: String): Result<Unit> {
+    val trimmedCode = code.trim()
+    val trimmedName = name.trim()
+    val trimmedApartment = apartment.trim()
+    if (trimmedCode.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Código de morador inválido."))
+    }
+
+    return try {
+      val residentRef = firestore.collection("residents").document(trimmedCode)
+      val residentDoc = residentRef.get().await()
+      if (!residentDoc.exists()) {
+        return Result.failure(Exception("Morador não encontrado."))
+      }
+      val role = residentDoc.getString("role") ?: "resident"
+      if (role == "admin") {
+        return Result.failure(Exception("Não é possível eliminar contas de administradores."))
+      }
+
+      val resName = trimmedName.ifBlank { residentDoc.getString("name") ?: "" }
+      val resApt = trimmedApartment.ifBlank { residentDoc.getString("apartment") ?: "" }
+
+      val refsToDelete = LinkedHashMap<String, DocumentReference>()
+      // First batch must delete residents/{code} so !existsAfter(...) holds for ocorrencias/ocorrenciasFotos.
+      refsToDelete[residentRef.path] = residentRef
+
+      val bindingRef = firestore.collection("bindings").document(trimmedCode)
+      refsToDelete[bindingRef.path] = bindingRef
+
+      val usersSnap = firestore.collection("users")
+        .whereEqualTo("residentCode", trimmedCode)
+        .get()
+        .await()
+      usersSnap.documents.forEach { doc ->
+        refsToDelete[doc.reference.path] = doc.reference
+      }
+
+      val occSnap = firestore.collection("ocorrencias")
+        .whereEqualTo("residentCode", trimmedCode)
+        .get()
+        .await()
+      occSnap.documents.forEach { doc ->
+        refsToDelete[doc.reference.path] = doc.reference
+        if (doc.getBoolean("hasPhoto") == true) {
+          val photoRef = firestore.collection("ocorrenciasFotos").document(doc.id)
+          refsToDelete[photoRef.path] = photoRef
+        }
+      }
+
+      val fotosSnap = firestore.collection("ocorrenciasFotos")
+        .whereEqualTo("residentCode", trimmedCode)
+        .get()
+        .await()
+      fotosSnap.documents.forEach { doc ->
+        refsToDelete[doc.reference.path] = doc.reference
+      }
+
+      refsToDelete.values.toList().chunked(DELETE_BATCH_CHUNK_SIZE).forEach { chunk ->
+        val batch = firestore.batch()
+        chunk.forEach { ref -> batch.delete(ref) }
+        batch.commit().await()
+      }
+
+      writeLog("deleteResident", "Eliminado morador $resName, $resApt e todos os seus dados")
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -318,6 +403,22 @@ class FakeAdminRepository(
     boundCodes.remove(code)
     _residents[index] = current.copy(bound = false)
     writeLog("unbindDevice", "Libertado o telemóvel de ${current.name}, ${current.apartment}")
+    return Result.success(Unit)
+  }
+
+  override suspend fun deleteResident(code: String, name: String, apartment: String): Result<Unit> {
+    if (shouldFail) return Result.failure(Exception("Erro ao eliminar morador."))
+    val index = _residents.indexOfFirst { it.code == code }
+    if (index == -1) return Result.failure(Exception("Morador não encontrado."))
+    val current = _residents[index]
+    if (current.role == "admin") {
+      return Result.failure(Exception("Não é possível eliminar contas de administradores."))
+    }
+    _residents.removeAt(index)
+    boundCodes.remove(code)
+    val resName = name.trim().ifBlank { current.name }
+    val resApt = apartment.trim().ifBlank { current.apartment }
+    writeLog("deleteResident", "Eliminado morador $resName, $resApt e todos os seus dados")
     return Result.success(Unit)
   }
 

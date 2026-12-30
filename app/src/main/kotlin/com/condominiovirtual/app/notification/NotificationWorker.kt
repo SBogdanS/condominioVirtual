@@ -11,10 +11,13 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.condominiovirtual.app.MainActivity
 import com.condominiovirtual.app.R
+import com.condominiovirtual.app.data.AuthMessages
+import com.condominiovirtual.app.data.CondominioRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 class NotificationWorker(
@@ -96,7 +99,12 @@ class NotificationWorker(
       }
 
       return Result.success()
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) {
+        CondominioRepository.authRepository.handleAccessDenied()
+      }
       return Result.success()
     }
   }

@@ -38,6 +38,7 @@ import com.condominiovirtual.app.ui.login.LoginScreen
 import com.condominiovirtual.app.ui.ocorrencias.NewOcorrenciaScreen
 import com.condominiovirtual.app.ui.ocorrencias.OcorrenciaDetailScreen
 import com.condominiovirtual.app.ui.ocorrencias.OcorrenciasListScreen
+import com.condominiovirtual.app.ui.privacy.PrivacyScreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,6 +94,7 @@ fun MainNavigation(
             LoginScreen(
               sessionNotice = sessionNotice,
               onDismissSessionNotice = authRepository::clearSessionNotice,
+              onOpenPrivacy = { backStack.add(PrivacyRoute) },
               onLoginSuccess = {
                 backStack.clear()
                 backStack.add(HomeRoute)
@@ -106,6 +108,7 @@ fun MainNavigation(
               onOpenAvisos = { backStack.add(AvisosRoute) },
               onOpenOcorrencias = { backStack.add(OcorrenciasRoute) },
               onOpenAdmin = { backStack.add(AdminRoute) },
+              onOpenPrivacy = { backStack.add(PrivacyRoute) },
               onLogout = {
                 NotificationScheduler.onUserLoggedOut(context)
                 coroutineScope.launch { authRepository.logout() }
@@ -147,6 +150,10 @@ fun MainNavigation(
           entry<AdminRoute> {
             AdminChatScreen(onBackClick = { backStack.removeLastOrNull() })
           }
+
+          entry<PrivacyRoute> {
+            PrivacyScreen(onBackClick = { backStack.removeLastOrNull() })
+          }
         },
       )
     }
@@ -185,6 +192,9 @@ fun MainNavigation(
         entryProvider = entryProvider {
           entry<LoginRoute> {
             LoginScreen(
+              sessionNotice = sessionNotice,
+              onDismissSessionNotice = authRepository::clearSessionNotice,
+              onOpenPrivacy = { backStack.add(PrivacyRoute) },
               onLoginSuccess = {
                 backStack.clear()
                 backStack.add(HomeRoute)
@@ -199,6 +209,7 @@ fun MainNavigation(
               onOpenAvisos = { backStack.add(AvisosRoute) },
               onOpenOcorrencias = { backStack.add(OcorrenciasRoute) },
               onOpenAdmin = { backStack.add(AdminRoute) },
+              onOpenPrivacy = { backStack.add(PrivacyRoute) },
               onLogout = {
                 NotificationScheduler.onUserLoggedOut(context)
                 coroutineScope.launch { authRepository.logout() }
@@ -254,6 +265,10 @@ fun MainNavigation(
               resident = state.profile,
               onBackClick = { backStack.removeLastOrNull() },
             )
+          }
+
+          entry<PrivacyRoute> {
+            PrivacyScreen(onBackClick = { backStack.removeLastOrNull() })
           }
         },
       )

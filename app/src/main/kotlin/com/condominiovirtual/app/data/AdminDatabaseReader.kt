@@ -38,7 +38,9 @@ interface AdminDatabaseReader {
   suspend fun listAdminLog(limit: Int = 20): Result<List<AdminLogEntry>>
 }
 
-class FirestoreAdminDatabaseReader : AdminDatabaseReader {
+class FirestoreAdminDatabaseReader(
+  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+) : AdminDatabaseReader {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
 
   private companion object {
@@ -83,6 +85,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to list residents", e)
       Result.failure(e)
     }
@@ -103,6 +106,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to list knowledge", e)
       Result.failure(e)
     }
@@ -130,6 +134,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to list avisos", e)
       Result.failure(e)
     }
@@ -166,6 +171,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to list ocorrencias", e)
       Result.failure(e)
     }
@@ -183,6 +189,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to read config/app", e)
       Result.failure(e)
     }
@@ -209,6 +216,7 @@ class FirestoreAdminDatabaseReader : AdminDatabaseReader {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e(TAG, "Failed to list adminLog", e)
       Result.failure(e)
     }
@@ -228,14 +236,19 @@ object AdminReadToolFormatter {
     return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(date)
   }
 
-  fun residentsResponse(residents: List<ResidentProfile>): JsonObject = buildJsonObject {
+  fun residentsResponse(
+    residents: List<ResidentProfile>,
+    shareNames: Boolean = com.condominiovirtual.app.ADMIN_AGENT_SHARES_RESIDENT_NAMES,
+  ): JsonObject = buildJsonObject {
     put("status", "ok")
     put("count", residents.size)
     putJsonArray("residents") {
       residents.take(100).forEach { r ->
         add(
           buildJsonObject {
-            put("name", r.name)
+            if (shareNames) {
+              put("name", r.name)
+            }
             put("apartment", r.apartment)
             put("active", r.active)
             put("role", r.role)

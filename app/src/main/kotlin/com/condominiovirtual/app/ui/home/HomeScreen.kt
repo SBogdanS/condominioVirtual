@@ -28,10 +28,12 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.outlined.DoorFront
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.condominiovirtual.app.data.AvisosFeedState
@@ -60,6 +63,7 @@ import com.condominiovirtual.app.data.ResidentProfile
 import com.condominiovirtual.app.data.UnreadBadgeStore
 import com.condominiovirtual.app.ui.theme.CondominioVirtualTheme
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,6 +74,7 @@ fun HomeScreen(
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
   onOpenAdmin: () -> Unit = {},
+  onOpenPrivacy: () -> Unit = {},
   resident: ResidentProfile = CondominioRepository.defaultResident,
   configRepository: ConfigRepository = CondominioRepository.configRepository,
   avisosRepository: AvisosRepository = CondominioRepository.avisosRepository,
@@ -101,7 +106,11 @@ fun HomeScreen(
       firestore.collection("ocorrencias")
         .whereEqualTo("status", "recebida")
         .addSnapshotListener { snapshot, error ->
-          if (error == null && snapshot != null) {
+          if (error != null) {
+            if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+              coroutineScope.launch { CondominioRepository.authRepository.handleAccessDenied() }
+            }
+          } else if (snapshot != null) {
             unreadOcorrenciasCount = snapshot.size()
           }
         }
@@ -110,7 +119,11 @@ fun HomeScreen(
       firestore.collection("ocorrencias")
         .whereEqualTo("residentCode", resident.code)
         .addSnapshotListener { snapshot, error ->
-          if (error == null && snapshot != null) {
+          if (error != null) {
+            if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+              coroutineScope.launch { CondominioRepository.authRepository.handleAccessDenied() }
+            }
+          } else if (snapshot != null) {
             val count = snapshot.documents.count { doc ->
               val updated = doc.getTimestamp("updatedAt")?.toDate()?.time
                 ?: doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L
@@ -136,6 +149,7 @@ fun HomeScreen(
     onOpenAvisos = onOpenAvisos,
     onOpenOcorrencias = onOpenOcorrencias,
     onOpenAdmin = onOpenAdmin,
+    onOpenPrivacy = onOpenPrivacy,
     onOpenWhatsApp = {
       if (!isCheckingWhatsApp) {
         isCheckingWhatsApp = true
@@ -216,6 +230,7 @@ internal fun HomeScreenContent(
   onOpenWhatsApp: () -> Unit,
   onLogout: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenPrivacy: () -> Unit = {},
 ) {
   val scrollState = rememberScrollState()
 
@@ -362,6 +377,27 @@ internal fun HomeScreenContent(
             leadingContentColor = MaterialTheme.colorScheme.onErrorContainer,
             trailingIcon = Icons.Rounded.ChevronRight,
             onClick = onOpenAdmin,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onOpenPrivacy,
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .testTag("home_privacy_button"),
+          shape = CircleShape,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.PrivacyTip,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Box(modifier = Modifier.size(8.dp))
+          Text(
+            text = "Privacidade e proteção de dados (RGPD)",
+            style = MaterialTheme.typography.labelLarge,
           )
         }
       }

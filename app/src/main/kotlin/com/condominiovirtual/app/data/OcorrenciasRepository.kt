@@ -9,10 +9,12 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 data class Ocorrencia(
@@ -155,7 +157,9 @@ interface OcorrenciasRepository {
   ): Result<Unit>
 }
 
-class FirestoreOcorrenciasRepository : OcorrenciasRepository {
+class FirestoreOcorrenciasRepository(
+  private val onAccessDenied: suspend () -> Unit = { CondominioRepository.authRepository.handleAccessDenied() },
+) : OcorrenciasRepository {
   private val firestore: FirebaseFirestore get() = FirebaseFirestore.getInstance()
 
   override fun getOcorrenciasForResident(apartment: String): Flow<OcorrenciasFeedState> = callbackFlow {
@@ -168,6 +172,9 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
         Log.e("FirestoreOcorrencias", "Failed to load resident ocorrencias: ${error.code}", error)
+        if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+          launch { onAccessDenied() }
+        }
         trySend(OcorrenciasFeedState.Error(formatFeedError(error)))
         return@addSnapshotListener
       }
@@ -194,6 +201,9 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
     val listener = query.addSnapshotListener { snapshot, error ->
       if (error != null) {
         Log.e("FirestoreOcorrencias", "Failed to load admin ocorrencias: ${error.code}", error)
+        if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+          launch { onAccessDenied() }
+        }
         trySend(OcorrenciasFeedState.Error(formatFeedError(error)))
         return@addSnapshotListener
       }
@@ -211,7 +221,13 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
 
   override fun getOcorrenciaById(id: String): Flow<Ocorrencia?> = callbackFlow {
     val listener = firestore.collection("ocorrencias").document(id)
-      .addSnapshotListener { snapshot, _ ->
+      .addSnapshotListener { snapshot, error ->
+        if (error != null) {
+          if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            launch { onAccessDenied() }
+          }
+          return@addSnapshotListener
+        }
         if (snapshot != null && snapshot.exists()) {
           trySend(parseOcorrencia(snapshot.id, snapshot.data ?: emptyMap()))
         } else {
@@ -229,7 +245,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       } else {
         Result.success(null)
       }
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(Exception("Não foi possível carregar a foto."))
     }
   }
@@ -276,7 +295,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
 
       batch.commit().await()
       Result.success(Unit)
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(Exception("Não foi possível enviar a ocorrência. Tente novamente."))
     }
   }
@@ -301,7 +323,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
 
       firestore.collection("ocorrencias").document(id).update(updates).await()
       Result.success(Unit)
-    } catch (_: Exception) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(Exception("Não foi possível atualizar a ocorrência."))
     }
   }
@@ -334,7 +359,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       )
       firestore.collection("ocorrencias").document(id).update(updates).await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreOcorrencias", "Failed to edit ocorrencia $id", e)
       val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
         "Sem permissão para editar esta ocorrência (PERMISSION_DENIED)."
@@ -357,7 +385,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
       }
       batch.commit().await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreOcorrencias", "Failed to delete ocorrencia $id", e)
       val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
         "Sem permissão para eliminar esta ocorrência (PERMISSION_DENIED)."
@@ -387,7 +418,10 @@ class FirestoreOcorrenciasRepository : OcorrenciasRepository {
         docRef.set(mapOf("reactions" to mapOf(code to emoji)), SetOptions.merge()).await()
       }
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Log.e("FirestoreOcorrencias", "Failed to toggle reaction on ocorrencia $ocorrenciaId", e)
       Result.failure(e)
     }

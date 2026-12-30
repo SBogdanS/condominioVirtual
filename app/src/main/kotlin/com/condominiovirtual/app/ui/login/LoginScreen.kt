@@ -34,6 +34,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,6 +58,7 @@ fun LoginScreen(
   modifier: Modifier = Modifier,
   sessionNotice: String? = null,
   onDismissSessionNotice: () -> Unit = {},
+  onOpenPrivacy: () -> Unit = {},
   viewModel: LoginViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -71,6 +74,7 @@ fun LoginScreen(
       if (sessionNotice != null) onDismissSessionNotice()
       viewModel.onLoginClick(onLoginSuccess)
     },
+    onOpenPrivacy = onOpenPrivacy,
     modifier = modifier,
   )
 }
@@ -82,6 +86,7 @@ internal fun LoginScreenContent(
   onLoginClick: () -> Unit,
   modifier: Modifier = Modifier,
   sessionNotice: String? = null,
+  onOpenPrivacy: () -> Unit = {},
 ) {
   val scrollState = rememberScrollState()
 
@@ -265,13 +270,30 @@ internal fun LoginScreenContent(
       Spacer(modifier = Modifier.height(24.dp))
 
       // Footer
-      Text(
-        text = "Em caso de dúvida, contacte a administração do condomínio.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(bottom = 8.dp),
-      )
+      ) {
+        Text(
+          text = "Em caso de dúvida, contacte a administração do condomínio.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+        TextButton(
+          onClick = onOpenPrivacy,
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("login_privacy_button"),
+        ) {
+          Text(
+            text = "Privacidade e proteção de dados (RGPD)",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+      }
     }
   }
 }

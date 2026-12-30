@@ -90,4 +90,41 @@ class AuthRepositoryDeviceBindingTest {
     assertEquals(AuthMessages.SESSION_ENDED, repo.sessionNotice.value)
     assertNull(sessionCache.loadProfile())
   }
+
+  @Test
+  fun handleAccessDenied_logsOutOnProbePermissionDeniedAndIgnoresNetworkError() = runTest {
+    val deviceProvider = FakeDeviceIdProvider("phone-A")
+    val sessionCache = InMemorySessionCacheStore()
+    val sharedBindings = mutableMapOf<String, String>()
+    val residents = mapOf(
+      "K7M2QP" to ResidentProfile("Maria Silva", "2.º Esq.", code = "K7M2QP", active = true),
+    )
+
+    val repo = FakeAuthRepository(
+      validResidents = residents,
+      deviceIdProvider = deviceProvider,
+      sessionCacheStore = sessionCache,
+      bindings = sharedBindings,
+    )
+    assertTrue(repo.loginWithInvitationCode("K7M2QP") is LoginResult.Success)
+
+    // Probe succeeds (no denial on config/app) -> keeps session
+    repo.handleAccessDenied()
+    assertTrue(repo.authState.value is AuthState.LoggedIn)
+    assertNull(repo.sessionNotice.value)
+
+    // Network error during probe -> ignored, keeps session
+    repo.simulateNetworkError = true
+    repo.simulateProbePermissionDenied = true
+    repo.handleAccessDenied()
+    assertTrue(repo.authState.value is AuthState.LoggedIn)
+    assertNull(repo.sessionNotice.value)
+
+    // Probe returns PERMISSION_DENIED -> logs out, clears cache, sets banner
+    repo.simulateNetworkError = false
+    repo.handleAccessDenied()
+    assertTrue(repo.authState.value is AuthState.LoggedOut)
+    assertEquals(AuthMessages.SESSION_ENDED, repo.sessionNotice.value)
+    assertNull(sessionCache.loadProfile())
+  }
 }

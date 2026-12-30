@@ -204,6 +204,51 @@ class AdminChatViewModelTest {
   }
 
   @Test
+  fun confirmAction_deleteResident_handlesOkAmbiguousNotFoundAndAdminGuard() = runTest {
+    val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin", code = "ADMIN1", bound = true)
+    val r1 = ResidentProfile(name = "Maria Silva", apartment = "2.º Esq.", code = "CODE1", active = true, bound = true)
+    val r2 = ResidentProfile(name = "Maria Santos", apartment = "2.º Esq.", code = "CODE2", active = true, bound = true)
+    val adminRepo = FakeAdminRepository(
+      initialResidents = listOf(admin, r1, r2),
+      initialBoundCodes = setOf("ADMIN1", "CODE1", "CODE2"),
+    )
+    val viewModel = AdminChatViewModel(
+      adminProfile = admin,
+      adminRepository = adminRepo,
+      adminAgentRepository = FakeAdminAgentRepository(),
+      avisosRepository = FakeAvisosRepository(),
+    )
+
+    // Ambiguous
+    viewModel.confirmAction("d1", ProposedAction.DeleteResident("Maria", "2.º Esq."))
+    advanceUntilIdle()
+    assertNotNull(viewModel.uiState.value.ambiguousNotice)
+    assertTrue(adminRepo.residents.any { it.code == "CODE1" })
+    viewModel.dismissAmbiguousNotice()
+
+    // Not found
+    viewModel.confirmAction("d2", ProposedAction.DeleteResident("Inexistente", "9.º"))
+    advanceUntilIdle()
+    assertEquals("Morador não encontrado.", viewModel.uiState.value.ambiguousNotice)
+    viewModel.dismissAmbiguousNotice()
+
+    // Blocked for admin
+    viewModel.confirmAction("d3", ProposedAction.DeleteResident("Admin", "0.º"))
+    advanceUntilIdle()
+    assertEquals("Não é possível eliminar contas de administradores.", viewModel.uiState.value.ambiguousNotice)
+    assertTrue(adminRepo.residents.any { it.code == "ADMIN1" })
+    viewModel.dismissAmbiguousNotice()
+
+    // Success for resident
+    viewModel.confirmAction("d4", ProposedAction.DeleteResident("Maria Silva", "2.º Esq."))
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.ambiguousNotice)
+    assertTrue(adminRepo.residents.none { it.code == "CODE1" })
+    assertFalse("CODE1" in adminRepo.boundCodes)
+    assertEquals("deleteResident", adminRepo.logs.last().first)
+  }
+
+  @Test
   fun confirmAction_setResidentActive_updatesActiveAndHandlesNotFoundAndAmbiguous() = runTest {
     val admin = ResidentProfile(name = "Admin", apartment = "0.º", role = "admin", code = "ADMIN1")
     val resident1 = ResidentProfile(name = "João Silva", apartment = "3.º Direito", code = "CODE1", active = true)

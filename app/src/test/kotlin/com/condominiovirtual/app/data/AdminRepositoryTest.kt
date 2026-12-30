@@ -147,6 +147,31 @@ class AdminRepositoryTest {
   }
 
   @Test
+  fun deleteResident_removesResidentBindingLogsWithoutCodeAndBlocksAdmin() = runTest {
+    val repo = FakeAdminRepository(
+      initialResidents = listOf(
+        ResidentProfile("Maria Silva", "2.º Esq.", code = "CODE1", active = true, bound = true),
+        ResidentProfile("Admin", "0.º", role = "admin", code = "ADMIN1", active = true, bound = true),
+      ),
+      initialBoundCodes = setOf("CODE1", "ADMIN1"),
+    )
+
+    val deleteRes = repo.deleteResident("CODE1", "Maria Silva", "2.º Esq.")
+    assertTrue(deleteRes.isSuccess)
+    assertTrue(repo.residents.none { it.code == "CODE1" })
+    assertFalse("CODE1" in repo.boundCodes)
+    val (action, summary) = repo.logs.last()
+    assertEquals("deleteResident", action)
+    assertTrue(summary.contains("Maria Silva"))
+    assertFalse(summary.contains("CODE1"))
+
+    val deleteAdmin = repo.deleteResident("ADMIN1", "Admin", "0.º")
+    assertTrue(deleteAdmin.isFailure)
+    assertTrue(repo.residents.any { it.code == "ADMIN1" })
+    assertTrue("ADMIN1" in repo.boundCodes)
+  }
+
+  @Test
   fun createResident_logsWithoutExposingCode() = runTest {
     val repo = FakeAdminRepository()
     val code = repo.createResident("  Ana Costa  ", "  4.º Dto  ").getOrThrow()
