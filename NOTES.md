@@ -1,14 +1,14 @@
 # NOTES.md — Condomínio Virtual AI Assistant (Android)
 
 ## Текущее состояние
-- **Статус проекта:** Выполнены Этапы 0–8 (авторизация с привязкой к устройству, объявления с прочтениями/реакциями/удалением админом, заявки с редактированием/удалением/реакциями, помощник жильцов, ИИ-агент администратора с инструментами чтения и записи включая `resetResidentCode` и `deleteResident`, 30-дневный кэш чатов, уведомления FCM и WorkManager, счётчики непрочитанных, защита от prompt injection `untrusted_data`, обработчик потери доступа `handleAccessDenied`, экран и правила RGPD `config/privacy`, ревизия чтений Firestore).
+- **Статус проекта:** Выполнены Этапы 0–8 и фиксы после ревью Этапа 8 (авторизация с привязкой к устройству, объявления с прочтениями/реакциями/удалением админом, заявки с редактированием/удалением/реакциями, помощник жильцов, ИИ-агент администратора с инструментами чтения и записи включая `resetResidentCode` и `deleteResident`, 30-дневный кэш чатов, уведомления FCM и WorkManager, счётчики непрочитанных, защита от prompt injection `untrusted_data`, обработчик потери доступа `handleAccessDenied` во всех репозиториях включая все методы `AdminRepository`, экран и правила RGPD `config/privacy`, флаг `ADMIN_AGENT_SHARES_RESIDENT_NAMES` во всех форматтерах ответов для Gemini, обезличенный лог `deleteResident` и очистка `readBy`/`reactions` при удалении жильца, ревизия чтений Firestore).
 - **Остающиеся ручные шаги владельца:**
-  1. Опубликовать итоговые правила в **Firebase Console ➔ Firestore Database ➔ Rules** (из файла `firestore.rules`).
+  1. Опубликовать итоговые правила в **Firebase Console ➔ Firestore Database ➔ Rules** (из файла `firestore.rules` — обновлены ветки `update` для `avisos` и `ocorrencias` для RGPD-очистки `readBy`/`reactions`).
   2. Создать документ **`config/privacy`** в Firestore с полем `text` (содержащим текст политики конфиденциальности).
   3. Все жильцы и администратор должны **один раз заново войти своим кодом** (у старых документов `users/{uid}` нет `deviceHash`).
   4. Зарегистрировать отладочный SHA-256 ключ в **App Check** при необходимости.
   5. Для удаления папки `.idea/` из отслеживания Git выполните вручную команду: `git rm -r --cached .idea`
-- **Следующие шаги:** Приложение полностью готово к тестированию и эксплуатации на бесплатном тарифе Firebase Spark.
+- **Следующие шаги:** Приложение полностью готово к тестированию и эксплуатации на бесплатном тарифе Firebase Spark. При желании дополнительно скрыть имена авторов `ocorrencias` и `avisos.readBy` от остальных жильцов см. план миграции ниже.
 
 ---
 
@@ -54,10 +54,24 @@
 - [x] **Часть D: Аудит расхода чтений Firestore (Ревизия)**:
   * Составлена сводная таблица периодических запросов и подписок в `NOTES.md`.
   * Интервал воркера вынесен в `AppConfig.NOTIFICATION_INTERVAL_MINUTES = 15`.
+- [x] **Часть E: Фиксы после ревью Этапа 8**:
+  * Флаг `ADMIN_AGENT_SHARES_RESIDENT_NAMES` теперь учитывается во **всех** форматтерах `AdminReadToolFormatter`: `residentsResponse` (`name`), `avisosResponse` (`authorName`), `ocorrenciasResponse` (`residentName`) и `adminLogResponse` (`summary`). При `false` имена и сырой `summary` не отправляются в Gemini.
+  * Запись `adminLog` в `deleteResident` обезличена (без имени, квартиры и кода приглашения): `"Eliminada conta de morador e respetivos dados (RGPD)"`.
+  * Во все методы `FirestoreAdminRepository` (`createResident`, `findResidents`, `setResidentActive`, `resetResidentCode`, `saveKnowledge`, `setWhatsappUrl`, `writeLog`, а также ранее добавленные `unbindDevice` и `deleteResident`) добавлены `catch (e: CancellationException) { throw e }` и вызов `if (AuthMessages.isPermissionDenied(e)) onAccessDenied()`.
+  * При `deleteResident` дополнительно очищаются ключи удаляемого `residentCode` из `avisos.readBy`, `avisos.reactions` и из `ocorrencias.reactions` в чужих заявках (через `FieldPath.of(..., trimmedCode)` и `FieldValue.delete()`).
+  * В `firestore.rules` для `avisos/{id}` и `ocorrencias/{id}` добавлены узкие ветки `allow update` для `isAdmin()` только на **удаление** ключей в `readBy`/`reactions` (`addedKeys().size() == 0 && changedKeys().size() == 0`). **Ограничение Firestore Rules:** язык правил не позволяет извлечь элемент из `Set` (`diff().removedKeys()`), чтобы проверить `!existsAfter(residents/$(deletedCode))` для произвольного удалённого ключа, поэтому администратору запрещено добавлять или менять чужие значения, разрешено лишь удалять ключи.
+  * **Проверена защита от регрессий:** `role = "user"` в `AdminAgentRepository.kt`, удаление старых `residents/{oldCode}` и `bindings/{oldCode}` в `resetResidentCode`, `deleteAviso`, реакции в `Ocorrências`, `unbindDevice`, флаг `vinculado`, `entryDecorators` в обеих ветках `Navigation.kt`.
+
+### План миграции (опционально): скрытие авторов заявок и `readBy` от остальных жильцов
+Сейчас `ocorrencias` (`residentName`, `residentCode`, `apartment`) и `avisos.readBy` читаются всеми жильцами. Чтобы не ломать существующие данные и не выполнять миграцию молча, схема не менялась. Если потребуется полная приватность между жильцами:
+1. Вынести `residentName` (и при необходимости `apartment`) в коллекцию `ocorrenciasMeta/{id}` с правилом `allow read: if isAdmin() || resource.data.residentCode == myCode()`.
+2. Вынести `readBy` объявлений в `avisosReadBy/{avisoId}` с правилом `allow read: if isAdmin()` (а личную отметку «прочитано» хранить либо на устройстве, либо в `avisosReadBy/{avisoId}/readers/{myCode}` с доступом для владельца кода и админа).
+3. Выполнить одноразовый скрипт/действие администратора для переноса полей из существующих документов, затем обновить UI и `firestore.rules` (и убрать чувствительные поля из общих документов).
+4. Учесть рост числа чтений на тарифе Spark (особенно для экрана администратора).
 
 ---
 
-## Ревизия расхода чтений Firestore (Таблица для 15 жильтелей)
+## Ревизия расхода чтений Firestore (Таблица для 15 жильцов)
 
 | Источник запроса / Подписки | Где находится / Частота | Ли по одному полю? | Примерный расход чтений в сутки (при 15 жильцах) |
 | :--- | :--- | :--- | :--- |

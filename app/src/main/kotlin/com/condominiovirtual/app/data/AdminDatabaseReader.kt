@@ -287,7 +287,10 @@ object AdminReadToolFormatter {
     }
   }
 
-  fun avisosResponse(avisos: List<Aviso>): JsonObject = buildJsonObject {
+  fun avisosResponse(
+    avisos: List<Aviso>,
+    shareNames: Boolean = com.condominiovirtual.app.ADMIN_AGENT_SHARES_RESIDENT_NAMES,
+  ): JsonObject = buildJsonObject {
     put("status", "ok")
     put("count", avisos.size)
     putJsonArray("avisos") {
@@ -296,7 +299,9 @@ object AdminReadToolFormatter {
           buildJsonObject {
             put("title", aviso.title)
             put("body", aviso.body.take(MAX_TEXT_PREVIEW_CHARS))
-            put("authorName", aviso.authorName)
+            if (shareNames) {
+              put("authorName", aviso.authorName)
+            }
             put("createdAt", formatDate(aviso.createdAt))
           }
         )
@@ -304,7 +309,10 @@ object AdminReadToolFormatter {
     }
   }
 
-  fun ocorrenciasResponse(ocorrencias: List<Ocorrencia>): JsonObject = buildJsonObject {
+  fun ocorrenciasResponse(
+    ocorrencias: List<Ocorrencia>,
+    shareNames: Boolean = com.condominiovirtual.app.ADMIN_AGENT_SHARES_RESIDENT_NAMES,
+  ): JsonObject = buildJsonObject {
     put("status", "ok")
     put("count", ocorrencias.size)
     putJsonArray("ocorrencias") {
@@ -317,7 +325,9 @@ object AdminReadToolFormatter {
             put("urgent", occ.urgent)
             put("status", occ.statusDisplayName)
             put("apartment", occ.apartment)
-            put("residentName", occ.residentName)
+            if (shareNames) {
+              put("residentName", occ.residentName)
+            }
             put("adminNote", occ.adminNote.take(MAX_TEXT_PREVIEW_CHARS))
             put("createdAt", formatDate(occ.createdAt))
           }
@@ -334,7 +344,10 @@ object AdminReadToolFormatter {
     }
   }
 
-  fun adminLogResponse(entries: List<AdminLogEntry>): JsonObject = buildJsonObject {
+  fun adminLogResponse(
+    entries: List<AdminLogEntry>,
+    shareNames: Boolean = com.condominiovirtual.app.ADMIN_AGENT_SHARES_RESIDENT_NAMES,
+  ): JsonObject = buildJsonObject {
     put("status", "ok")
     put("count", entries.size)
     putJsonArray("logs") {
@@ -342,7 +355,9 @@ object AdminReadToolFormatter {
         add(
           buildJsonObject {
             put("action", entry.action)
-            put("summary", entry.summary)
+            if (shareNames) {
+              put("summary", entry.summary)
+            }
             put("createdAt", formatDate(entry.createdAt))
           }
         )

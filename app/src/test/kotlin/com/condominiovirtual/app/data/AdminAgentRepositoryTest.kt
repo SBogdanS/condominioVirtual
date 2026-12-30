@@ -173,4 +173,63 @@ class AdminAgentRepositoryTest {
     assertEquals("2.º Esq.", objWithout?.get("apartment")?.jsonPrimitive?.content)
     assertFalse(withoutNames.toString().contains("Maria Silva"))
   }
+
+  @Test
+  fun otherFormatters_respectShareNamesFlag() {
+    val avisos = listOf(
+      Aviso("a1", "Obras", "Segunda-feira.", "Ana Administradora", Date()),
+    )
+    val avisosWith = AdminReadToolFormatter.avisosResponse(avisos, shareNames = true)
+    assertEquals(
+      "Ana Administradora",
+      avisosWith["avisos"]?.jsonArray?.first()?.jsonObject?.get("authorName")?.jsonPrimitive?.content,
+    )
+    val avisosWithout = AdminReadToolFormatter.avisosResponse(avisos, shareNames = false)
+    assertEquals(null, avisosWithout["avisos"]?.jsonArray?.first()?.jsonObject?.get("authorName"))
+    assertFalse(avisosWithout.toString().contains("Ana Administradora"))
+
+    val ocorrencias = listOf(
+      Ocorrencia(
+        id = "o1",
+        category = "elevador",
+        location = "entrada",
+        description = "Luz apagada",
+        urgent = false,
+        status = "recebida",
+        residentCode = "SECRET_OCC",
+        residentName = "Maria Silva",
+        apartment = "2.º Esq.",
+        createdAt = Date(),
+      ),
+    )
+    val occWith = AdminReadToolFormatter.ocorrenciasResponse(ocorrencias, shareNames = true)
+    assertEquals(
+      "Maria Silva",
+      occWith["ocorrencias"]?.jsonArray?.first()?.jsonObject?.get("residentName")?.jsonPrimitive?.content,
+    )
+    val occWithout = AdminReadToolFormatter.ocorrenciasResponse(ocorrencias, shareNames = false)
+    assertEquals(null, occWithout["ocorrencias"]?.jsonArray?.first()?.jsonObject?.get("residentName"))
+    assertEquals(
+      "2.º Esq.",
+      occWithout["ocorrencias"]?.jsonArray?.first()?.jsonObject?.get("apartment")?.jsonPrimitive?.content,
+    )
+    assertFalse(occWithout.toString().contains("Maria Silva"))
+    assertFalse(occWithout.toString().contains("SECRET_OCC"))
+
+    val logs = listOf(
+      AdminLogEntry("l1", "addResident", "Criado morador Maria Silva, 2.º Esq.", Date()),
+    )
+    val logsWith = AdminReadToolFormatter.adminLogResponse(logs, shareNames = true)
+    assertEquals(
+      "Criado morador Maria Silva, 2.º Esq.",
+      logsWith["logs"]?.jsonArray?.first()?.jsonObject?.get("summary")?.jsonPrimitive?.content,
+    )
+    val logsWithout = AdminReadToolFormatter.adminLogResponse(logs, shareNames = false)
+    assertEquals(null, logsWithout["logs"]?.jsonArray?.first()?.jsonObject?.get("summary"))
+    assertEquals(
+      "addResident",
+      logsWithout["logs"]?.jsonArray?.first()?.jsonObject?.get("action")?.jsonPrimitive?.content,
+    )
+    assertFalse(logsWithout.toString().contains("Maria Silva"))
+  }
 }

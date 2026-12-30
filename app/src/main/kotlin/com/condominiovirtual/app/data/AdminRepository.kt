@@ -2,9 +2,11 @@ package com.condominiovirtual.app.data
 
 import com.condominiovirtual.app.util.InvitationCodeGenerator
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
@@ -56,7 +58,10 @@ class FirestoreAdminRepository(
         }
       }
       Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -80,7 +85,10 @@ class FirestoreAdminRepository(
         nameMatch && aptMatch
       }
       Result.success(matches)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -99,7 +107,10 @@ class FirestoreAdminRepository(
       val actionText = if (active) "Ativado" else "Desativado"
       writeLog("setResidentActive", "$actionText morador $resName, $resApt")
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -145,7 +156,10 @@ class FirestoreAdminRepository(
         }
       }
       Result.failure(Exception("Não foi possível gerar um código único após 5 tentativas."))
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -182,8 +196,6 @@ class FirestoreAdminRepository(
 
   override suspend fun deleteResident(code: String, name: String, apartment: String): Result<Unit> {
     val trimmedCode = code.trim()
-    val trimmedName = name.trim()
-    val trimmedApartment = apartment.trim()
     if (trimmedCode.isEmpty()) {
       return Result.failure(IllegalArgumentException("Código de morador inválido."))
     }
@@ -198,9 +210,6 @@ class FirestoreAdminRepository(
       if (role == "admin") {
         return Result.failure(Exception("Não é possível eliminar contas de administradores."))
       }
-
-      val resName = trimmedName.ifBlank { residentDoc.getString("name") ?: "" }
-      val resApt = trimmedApartment.ifBlank { residentDoc.getString("apartment") ?: "" }
 
       val refsToDelete = LinkedHashMap<String, DocumentReference>()
       // First batch must delete residents/{code} so !existsAfter(...) holds for ocorrencias/ocorrenciasFotos.
@@ -217,15 +226,24 @@ class FirestoreAdminRepository(
         refsToDelete[doc.reference.path] = doc.reference
       }
 
-      val occSnap = firestore.collection("ocorrencias")
-        .whereEqualTo("residentCode", trimmedCode)
-        .get()
-        .await()
-      occSnap.documents.forEach { doc ->
-        refsToDelete[doc.reference.path] = doc.reference
-        if (doc.getBoolean("hasPhoto") == true) {
-          val photoRef = firestore.collection("ocorrenciasFotos").document(doc.id)
-          refsToDelete[photoRef.path] = photoRef
+      val cleanupOps = mutableListOf<(WriteBatch) -> Unit>()
+
+      val allOccSnap = firestore.collection("ocorrencias").get().await()
+      allOccSnap.documents.forEach { doc ->
+        if (doc.getString("residentCode") == trimmedCode) {
+          refsToDelete[doc.reference.path] = doc.reference
+          if (doc.getBoolean("hasPhoto") == true) {
+            val photoRef = firestore.collection("ocorrenciasFotos").document(doc.id)
+            refsToDelete[photoRef.path] = photoRef
+          }
+        } else {
+          val reactions = doc.get("reactions") as? Map<*, *>
+          if (reactions?.containsKey(trimmedCode) == true) {
+            val occRef = doc.reference
+            cleanupOps.add { batch ->
+              batch.update(occRef, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
+            }
+          }
         }
       }
 
@@ -237,13 +255,41 @@ class FirestoreAdminRepository(
         refsToDelete[doc.reference.path] = doc.reference
       }
 
-      refsToDelete.values.toList().chunked(DELETE_BATCH_CHUNK_SIZE).forEach { chunk ->
+      val allAvisosSnap = firestore.collection("avisos").get().await()
+      allAvisosSnap.documents.forEach { doc ->
+        val hasReadBy = (doc.get("readBy") as? Map<*, *>)?.containsKey(trimmedCode) == true
+        val hasReaction = (doc.get("reactions") as? Map<*, *>)?.containsKey(trimmedCode) == true
+        val avisoRef = doc.reference
+        when {
+          hasReadBy && hasReaction -> cleanupOps.add { batch ->
+            batch.update(
+              avisoRef,
+              FieldPath.of("readBy", trimmedCode), FieldValue.delete(),
+              FieldPath.of("reactions", trimmedCode), FieldValue.delete(),
+            )
+          }
+          hasReadBy -> cleanupOps.add { batch ->
+            batch.update(avisoRef, FieldPath.of("readBy", trimmedCode), FieldValue.delete())
+          }
+          hasReaction -> cleanupOps.add { batch ->
+            batch.update(avisoRef, FieldPath.of("reactions", trimmedCode), FieldValue.delete())
+          }
+        }
+      }
+
+      val allOps = mutableListOf<(WriteBatch) -> Unit>()
+      refsToDelete.values.forEach { ref ->
+        allOps.add { batch -> batch.delete(ref) }
+      }
+      allOps.addAll(cleanupOps)
+
+      allOps.chunked(DELETE_BATCH_CHUNK_SIZE).forEach { chunk ->
         val batch = firestore.batch()
-        chunk.forEach { ref -> batch.delete(ref) }
+        chunk.forEach { op -> op(batch) }
         batch.commit().await()
       }
 
-      writeLog("deleteResident", "Eliminado morador $resName, $resApt e todos os seus dados")
+      writeLog("deleteResident", "Eliminada conta de morador e respetivos dados (RGPD)")
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -288,7 +334,10 @@ class FirestoreAdminRepository(
       }
       writeLog("saveKnowledge", "Guardado documento na base de conhecimento: $trimmedTitle")
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -304,7 +353,10 @@ class FirestoreAdminRepository(
         .await()
       writeLog("setWhatsappUrl", "Atualizada ligação do WhatsApp")
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -318,7 +370,10 @@ class FirestoreAdminRepository(
       )
       firestore.collection("adminLog").document().set(data).await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
+      if (AuthMessages.isPermissionDenied(e)) onAccessDenied()
       Result.failure(e)
     }
   }
@@ -416,9 +471,7 @@ class FakeAdminRepository(
     }
     _residents.removeAt(index)
     boundCodes.remove(code)
-    val resName = name.trim().ifBlank { current.name }
-    val resApt = apartment.trim().ifBlank { current.apartment }
-    writeLog("deleteResident", "Eliminado morador $resName, $resApt e todos os seus dados")
+    writeLog("deleteResident", "Eliminada conta de morador e respetivos dados (RGPD)")
     return Result.success(Unit)
   }
 

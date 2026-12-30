@@ -162,7 +162,9 @@ class AdminRepositoryTest {
     assertFalse("CODE1" in repo.boundCodes)
     val (action, summary) = repo.logs.last()
     assertEquals("deleteResident", action)
-    assertTrue(summary.contains("Maria Silva"))
+    assertEquals("Eliminada conta de morador e respetivos dados (RGPD)", summary)
+    assertFalse(summary.contains("Maria Silva"))
+    assertFalse(summary.contains("2.º Esq."))
     assertFalse(summary.contains("CODE1"))
 
     val deleteAdmin = repo.deleteResident("ADMIN1", "Admin", "0.º")
